@@ -13,24 +13,34 @@
 
 typedef struct MotorModelData
 {
+    // 磁極數
     uint8_t     pole;
+    // 齒輪/減速比
     float32_t   gear;
-    float32_t   rated_current;
+    // 額定電壓 (V)
     float32_t   rated_voltage;
-    // 定子相電阻
+    // 額定電流 (A)
+    float32_t   rated_current;
+    // 額定轉矩 (N*m)
+    float32_t   rated_torque;
+    // 定子相電阻 (ohm)
     float32_t   rl;
-    // 電氣時間常數
+    // 電氣時間常數 ()
     float32_t   tau;
-    // 定子相電感 = rl * tau
+    // 定子相電感 = rl * tau ()
     float32_t   ll;
-    // 霍爾訊號與實際電角補償 霍爾超前實際為負
+    // 霍爾訊號與實際電角補償 霍爾超前實際為負 ()
     float32_t   hall_angle_comp;
+    //
     float32_t   deg_spd_Kp;
+    //
     float32_t   deg_spd_Ki;
+    //
     float32_t   foc_spd_Kp;
+    //
     float32_t   foc_spd_Ki;
 } MotorModelData;
-extern const MotorModelData motor_vehicle;
+extern const MotorModelData motor_agv;
 extern const MotorModelData motor_42BLF01;
 
 typedef struct MotorPwmNGpio
