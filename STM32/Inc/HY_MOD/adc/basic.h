@@ -36,6 +36,7 @@ typedef struct AdcModel
 extern const AdcModel adc_I_acs712;
 extern const AdcModel adc_I_opa325;
 extern const AdcModel adc_I_amc3302_R1m2;
+extern const AdcModel adc_I_amc3302_R4m;
 extern const AdcModel adc_V_R_36to3V3;
 
 typedef struct AdcModelParam

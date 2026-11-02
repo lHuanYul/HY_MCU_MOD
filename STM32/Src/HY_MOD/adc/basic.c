@@ -21,6 +21,12 @@ const AdcModel adc_I_amc3302_R1m2 = {
     .shift = 0.0f,
 };
 
+const AdcModel adc_I_amc3302_R4m = {
+    .sensitive = 0.004f * 41.0f * 0.82f,
+    .proportion = 1.0f,
+    .shift = 0.0f,
+};
+
 const AdcModel adc_V_R_36to3V3 = {
     .sensitive = 3.3f / 36.0f,
     .proportion = 1.0f,
