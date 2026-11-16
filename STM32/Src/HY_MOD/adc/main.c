@@ -114,7 +114,7 @@ inline void adcm_max_min_reset(AdcModelParam *adcm)
 {
     adc_max_min_reset(&adcm->basic);
     adcm->max = 0;
-    adcm->min = UINT16_MAX;
+    adcm->min = F32_MAX;
 }
 
 inline void adcm_max_min_upd(AdcModelParam *adcm)
