@@ -25,9 +25,10 @@ typedef struct AdcParam
 
 typedef struct AdcModel
 {
-    // sensitive
+    // Sensitive
     // Rshunt * Gain * Gopa
     float32_t   sensitive;
+    // 等比放大/縮小
     // ex. 5->3.3 --> 2/3
     float32_t   proportion;
     // 平移
