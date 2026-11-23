@@ -33,4 +33,7 @@ const AdcModel adc_V_R_36to3V3 = {
     .shift = 0.0f,
 };
 
+const AdcModel adc_V_amc3330 = {
+};
+
 #endif

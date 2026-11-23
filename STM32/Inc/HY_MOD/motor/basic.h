@@ -93,8 +93,14 @@ typedef struct MotorConst
 
 typedef struct MotorSystemConst
 {
-    //
-    const MotorConst const_h;
+    // 不須透過計算的馬達控制常數
+    const MotorConst    const_h;
+    // 馬達母線電壓
+    float32_t           V_bus;
+    // 馬達基準電壓
+    float32_t           V_base;
+
+    float32_t           I_base_inv;
     //
     union {
         struct {
@@ -152,7 +158,8 @@ typedef enum MotorCtrlMode
     MOTOR_CTRL_120_DUTY,
     // 120度輸出 旋轉方向轉換
     MOTOR_CTRL_120_DIREC_SW,
-    // FOC輸出 轉子位置開環控制 ( 無ADC回授 )
+    // FOC輸出 模擬測試模式 ( 固定角度0度, 忽略除零錯誤 )
+    // 轉子位置開環控制 ( 無ADC回授 )
     MOTOR_CTRL_FOC_SIM,
     // FOC輸出 I-F 強拖加速
     MOTOR_CTRL_FOC_I_F_ACCE,
@@ -164,9 +171,9 @@ typedef enum MotorCtrlMode
     MOTOR_CTRL_FOC_ROT_CMD,
     // FOC輸出 轉子位置開環控制 ( 內部自動加角度 )
     MOTOR_CTRL_FOC_ROT_AUTO,
-    // FOC輸出 VD&VQ開環控制
+    // FOC輸出 VD&VQ開環控制 ( Vd=0, 角度自動遞增 )
     MOTOR_CTRL_FOC_OL_VDQ,
-    // FOC輸出 IQ開環控制
+    // FOC輸出 速度開環 / Iq電流閉環控制 ( 轉矩模式 )
     MOTOR_CTRL_FOC_OL_IQ,
 } MotorCtrlMode;
 
@@ -253,11 +260,11 @@ typedef struct MotorRotorParam
     volatile MotorSensorMode        mode;
     // 換相時間記錄
     volatile MotorPhaseTimeHistory  times_histoy;
-    // 目前轉子位置
+    // 目前轉子位置(標么整數)
     volatile uint8_t        curr;
-    // 上次轉子位置
+    // 上次轉子位置(標么整數)
     volatile uint8_t        prev;
-    // 虛擬轉子位置 用於模擬旋轉
+    // 虛擬轉子位置(標么整數) 用於模擬旋轉
     volatile uint8_t        virtual;
     // 錯誤跳變次數
     uint8_t                 wrong;
@@ -314,9 +321,9 @@ typedef struct MotorFOCParam
     uint32_t            tim_tick_init;
     // clarke
     CLARKE              clarke_h;
-    // 目前轉子位置
+    // 目前轉子位置(標么rad)
     float32_t           rotor_rad;
-    // 轉子預計位置
+    // 轉子預計位置(標么rad)
     float32_t           rotor_exp_rad;
     // FOC 應補角度 (Angle Interpolation)
     volatile float32_t  rad_itpl;
@@ -340,6 +347,14 @@ typedef struct MotorFOCParam
     float32_t           Vref_s;
     // FOC duty
     MotorPhaseDuty      final_duty;
+
+    // 建議加入 motor->foc_h 的成員變數：
+    float32_t bemf_alpha;       // 濾波後的 alpha 軸反電動勢 (pu)
+    float32_t bemf_beta;        // 濾波後的 beta 軸反電動勢 (pu)
+    float32_t i_alpha_prev;     // 上一週期 alpha 軸電流 (pu)
+    float32_t i_beta_prev;      // 上一週期 beta 軸電流 (pu)
+    float32_t bemf_rad;         // 估算出的轉子電角度 [0, 2*PI)
+    float32_t bemf_lpf_wc;      // 低通濾波器截止角頻率 (rad/s)，例如 2*PI*100.0f
 } MotorFOCParam;
 
 // DBG: debug

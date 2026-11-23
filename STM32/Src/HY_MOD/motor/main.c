@@ -12,6 +12,8 @@ static void motor_init_system(MotorParameter *motor)
 {
     uint8_t i;
     const MotorConst *const_h = &motor->system.const_h;
+    motor->system.V_bus = MOTOR_VBUS;
+    motor->system.I_base_inv = VAR_ONE_DIV(motor->system.const_h.model->rated_current);
 
     TIM_TypeDef *PWM_Inst = const_h->PWM_htimx->Instance;
     for (i = 0; i < 3; i++)
@@ -191,7 +193,7 @@ void motor_adcs_I_calculate(MotorParameter *motor)
     float32_t avg = total * VAR_ONE_DIV(3);
     a->total_i = total;
 
-    float32_t inv_i_rated = VAR_ONE_DIV(motor->system.const_h.model->rated_current);
+    const float32_t inv_i_rated = motor->system.I_base_inv;
     a->u_cur.pu =
         (a->u_cur.adc.value - avg) * inv_i_rated;
     a->v_cur.pu =

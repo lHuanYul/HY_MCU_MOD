@@ -8,7 +8,7 @@
 
 inline void motor_foc_pi_init(MotorParameter *motor)
 {
-	const MotorConst *const_h = &motor->system.const_h;
+	const MotorConst *const_h   = &motor->system.const_h;
 
     motor->foc_h.pi_omega.Kp = const_h->model->foc_spd_Kp;
     motor->foc_h.pi_omega.Ki = const_h->model->foc_spd_Ki;
@@ -17,7 +17,8 @@ inline void motor_foc_pi_init(MotorParameter *motor)
 
     const float32_t bw =
         motor->system.pwm_it_f / MOTOR_I_BW_INDEX * PI_MUL(2);
-    const float32_t Vbase = MOTOR_VBUS / SQRT3;
+    const float32_t Vbase = motor->system.V_bus / SQRT3;
+    motor->system.V_base = Vbase;
     motor->foc_h.pi_Id_h.Kp = const_h->model->ll * bw / Vbase;
     motor->foc_h.pi_Id_h.Ki = 1.0f / const_h->model->tau * motor->system.pwm_period;
     motor->foc_h.pi_Id_h.max =  MOTOR_MAX_MODULATION_INDEX;
@@ -98,7 +99,6 @@ static inline void motor_vec_ctrl_park(MotorParameter *motor)
     PARK_run(&motor->foc_h.park_h);
 }
 
-#define SQUARE(x) (x*x)
 static inline void motor_vec_ctrl_pi_id_iq(MotorParameter *motor)
 {
     motor->foc_h.pi_Id_h.reference = 0.0f;
@@ -120,8 +120,8 @@ static inline void motor_vec_ctrl_pi_id_iq(MotorParameter *motor)
     motor->foc_h.pi_Iq_h.feedback  = motor->foc_h.park_h.Qs;
     PI_run(&motor->foc_h.pi_Id_h);
     float32_t Iq_lim = 0.0f;
-    float32_t diff =
-        SQUARE(motor->foc_h.pi_Id_h.max) - SQUARE(motor->foc_h.pi_Id_h.out_fix);
+    const float32_t diff =
+        VAR_SQUARE(motor->foc_h.pi_Id_h.max) - VAR_SQUARE(motor->foc_h.pi_Id_h.out_fix);
     if (diff > 0.0f) arm_sqrt_f32(diff, &Iq_lim);
     motor->foc_h.pi_Iq_h.max =  Iq_lim;
     motor->foc_h.pi_Iq_h.min = -Iq_lim;
@@ -167,6 +167,70 @@ static inline void motor_vec_ctrl_ipark(MotorParameter *motor)
     }
 }
 
+/**
+ * @brief  透過定子電壓方程式與電流回授估算反電動勢 (BEMF) 及轉子電角度
+ * @note   需在 motor_vec_ctrl_clarke() 與 motor_vec_ctrl_ipark() 執行後呼叫
+ */
+static inline void motor_foc_bemf(MotorParameter *motor)
+{
+    const MotorConst *const_h = &motor->system.const_h;
+    const float32_t dt = motor->system.pwm_period; // PWM 採樣週期 (s)
+
+    // 1. 取得標么化 (pu) 轉換基準
+    const float32_t Zbase = motor->system.V_base * motor->system.I_base_inv;
+
+    // 2. 取得實體電阻 Rs 與電感 Ls，並轉換為標么值 (pu)
+    // 註：依據 motor_foc_pi_init，const_h->model->ll 為電感，tau = L/R
+    const float32_t Ls_pu = (const_h->model->ll / Zbase) / dt; // 包含 1/dt 的離散微分增益
+    const float32_t Rs_pu = (const_h->model->ll / const_h->model->tau) / Zbase;
+
+    // 3. 讀取當下實際電流 (pu) 與控制器輸出的參考電壓 (pu)
+    // 註：死區時間與開關壓降會使實際電壓略小於 ipark 輸出，低速時需注意誤差
+    const float32_t i_alpha = motor->foc_h.clarke_h.Alpha;
+    const float32_t i_beta  = motor->foc_h.clarke_h.Beta;
+    const float32_t v_alpha = motor->foc_h.ipark_h.Alpha;
+    const float32_t v_beta  = motor->foc_h.ipark_h.Beta;
+
+    // 4. 計算原始反電動勢 (V_bemf = V_s - R_s * I_s - L_s * dI_s/dt)
+    const float32_t di_alpha = i_alpha - motor->foc_h.i_alpha_prev;
+    const float32_t di_beta  = i_beta  - motor->foc_h.i_beta_prev;
+
+    const float32_t e_alpha_raw = v_alpha - (Rs_pu * i_alpha) - (Ls_pu * di_alpha);
+    const float32_t e_beta_raw  = v_beta  - (Rs_pu * i_beta)  - (Ls_pu * di_beta);
+
+    // 更新歷史電流
+    motor->foc_h.i_alpha_prev = i_alpha;
+    motor->foc_h.i_beta_prev  = i_beta;
+
+    // 5. 一階低通濾波 (LPF) 抑制 dI/dt 帶來的高頻雜訊
+    // alpha_lpf = (wc * dt) / (1 + wc * dt)
+    const float32_t wc = motor->foc_h.bemf_lpf_wc; // 建議設為額定電頻率的 1~2 倍，例如 2*PI*150.0f
+    const float32_t lpf_k = (wc * dt) / (1.0f + wc * dt);
+
+    motor->foc_h.bemf_alpha += lpf_k * (e_alpha_raw - motor->foc_h.bemf_alpha);
+    motor->foc_h.bemf_beta  += lpf_k * (e_beta_raw  - motor->foc_h.bemf_beta);
+
+    // 6. 使用硬體 CORDIC 計算反電動勢向量角度 [0, 2*PI)
+    // 依據 park.c：Id = Ia*cos + Ib*sin, Iq = Ib*cos - Ia*sin
+    // 當轉子在 theta 時，反電動勢方向與 q 軸同向 (-sin(theta), cos(theta))
+    // 因此 atan2(E_beta, E_alpha) = theta + PI/2，需減去 PI/2 還原轉子 d 軸角度
+    float32_t raw_angle = 0.0f;
+    Result res = trigo_atan(motor->foc_h.bemf_alpha, motor->foc_h.bemf_beta, &raw_angle);
+    if (RESULT_CHECK_ERR(res))
+    {
+        // 靜止或反電動勢為 0 時維持原角度，避免觸發 Error_Handler
+        return;
+    }
+
+    // 7. 相位延遲補償 (LPF 會造成 atan(omega_e / wc) 的相位落後)
+    float32_t phase_comp = 0.0f;
+    // 若已知當前電角速度 omega_e (rad/s)，可開啟以下補償：
+    // trigo_atan(wc, motor->speed.elec_omega, &phase_comp);
+
+    // 扣除 90 度 (PI/2) 幾何相位差，並加上濾波器延遲補償
+    motor->foc_h.bemf_rad = var_wrap_P(raw_angle - PI_DIV(2) + phase_comp, PI_MUL(2));
+}
+
 static inline void motor_vec_ctrl_svgen(MotorParameter *motor)
 {
     motor->foc_h.svgendq_h.Ualpha = motor->foc_h.ipark_h.Alpha;
@@ -178,7 +242,7 @@ static inline void motor_vec_ctrl_svpwm(MotorParameter *motor)
 {
     if (
         arm_sqrt_f32(
-            SQUARE(motor->foc_h.svgendq_h.Ualpha) + SQUARE(motor->foc_h.svgendq_h.Ubeta),
+            VAR_SQUARE(motor->foc_h.svgendq_h.Ualpha) + VAR_SQUARE(motor->foc_h.svgendq_h.Ubeta),
             &motor->foc_h.Vref_s) != ARM_MATH_SUCCESS
     ) {
         if (motor->ctrl.ref_sys == MOTOR_CTRL_FOC_SIM) motor->foc_h.Vref_s = 0.0f;

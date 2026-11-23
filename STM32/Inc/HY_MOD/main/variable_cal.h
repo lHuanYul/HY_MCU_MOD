@@ -46,6 +46,8 @@
 // 檢查遮罩範圍內的位元值是否等於目標值 val
 #define FLAGS_CHK(flags, mask, val) (((flags) & (mask)) == (val))
 
+#define VAR_SQUARE(x) ((x)*(x))
+
 #define VAR_CLAMPF(val, min, max)   \
 ({                                  \
     if (val > max) val = max;       \
