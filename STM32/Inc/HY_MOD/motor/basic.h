@@ -14,7 +14,7 @@
 typedef struct MotorModelData
 {
     // 磁極數
-    uint8_t     pole;
+    uint32_t    pole;
     // 齒輪/減速比
     float32_t   gear;
     // 額定電壓 (V)
@@ -261,26 +261,41 @@ typedef struct MotorRotorParam
     // 換相時間記錄
     volatile MotorPhaseTimeHistory  times_histoy;
     // 目前轉子位置(標么整數)
-    volatile uint8_t        curr;
+    volatile uint32_t   curr;
     // 上次轉子位置(標么整數)
-    volatile uint8_t        prev;
+    volatile uint32_t   prev;
     // 虛擬轉子位置(標么整數) 用於模擬旋轉
-    volatile uint8_t        virtual;
+    volatile uint32_t   virtual;
     // 錯誤跳變次數
-    uint8_t                 wrong;
+    uint32_t            wrong;
     // 正確跳變累計
-    uint8_t                 right;
+    uint32_t            right;
     // I-F 強拖跳變週期
-    uint32_t                I_F_trigger_T;
+    uint32_t            I_F_trigger_T;
     // Hall timer AutoReload
-    uint32_t                tim_ar;
+    uint32_t            tim_ar;
     // 停轉時間
-    uint32_t                stop_tick;
+    uint32_t            stop_tick;
 } MotorRotorParam;
 
 // SPD Parameter
 typedef struct MotorSpeedParame
 {
+    /**
+     * @brief 目的轉速 (RPM)，由 motor_set_speed() 設定
+     *
+     * 下列特殊 MotorCtrlMode 中不作為轉速，而是借用為開環給定值 (pu)：
+     * @brief - MOTOR_CTRL_120_I_F_SAME / MOTOR_CTRL_120_DUTY
+     *     → deg_h.load_duty_val = clamp(|ref_rpm|, 0, 1)     (PWM duty)
+     * @brief - MOTOR_CTRL_FOC_POS / MOTOR_CTRL_FOC_ROT_CMD / MOTOR_CTRL_FOC_ROT_AUTO
+     *     → ipark_h.Vdref = ref_rpm (未限幅), Vqref = 0      (d 軸定位電壓, 例 0.2f)
+     * @brief - MOTOR_CTRL_FOC_OL_VDQ
+     *     → ipark_h.Vqref = clamp(ref_rpm, 0, 1), Vdref = 0  (q 軸開環電壓, 例 0.15f)
+     * @brief - MOTOR_CTRL_FOC_OL_IQ
+     *     → pi_Iq_h.reference = clamp(ref_rpm, 0, 1)         (Iq 電流命令, 例 0.4f)
+     *
+     * 注意：上述模式下 ref_omega 仍會被換算 (ref_rpm * RPM_TO_OMEGA)，但不具物理意義
+     */
     float32_t       ref_rpm;
     float32_t       ref_omega;
     float32_t       fbk_rpm;
@@ -302,17 +317,17 @@ typedef union MotorPhaseDuty
 typedef struct MotorDEGParam
 {
     // 反轉
-    bool                reverse;
+    uint32_t        reverse;
     // 速度環
-    PID_CTRL            pi_omega;
+    PID_CTRL        pi_omega;
     // 電流環
-    PID_CTRL            pi_current;
+    PID_CTRL        pi_current;
     // DEG duty值
-    float32_t           load_duty_val;
+    float32_t       load_duty_val;
     // 當前載入相位 id
-    uint8_t             load_phase_id;
+    uint32_t        load_phase_id;
     // DEG uvw duty
-    MotorPhaseDuty      final_duty;
+    MotorPhaseDuty  final_duty;
 } MotorDEGParam;
 
 // FOC Parameter
@@ -377,44 +392,44 @@ typedef struct MotorHistoryArray
 #define ZCP_CONFIRM_TIMES       2       // 連續確認 2 次
 typedef struct MotorVZcpParam
 {
-    uint8_t zcp_cnt;           // 連續確認計數
-    uint8_t zcp_detected;      // 過零點偵測完成標記
-    uint16_t comm_ticks;       // 當前相步距已走過的 PWM tick 數
-    uint16_t delay_30deg_cnt;  // 30度換相延遲倒數
+    uint32_t    zcp_cnt;           // 連續確認計數
+    uint32_t    zcp_detected;      // 過零點偵測完成標記
+    uint32_t    comm_ticks;       // 當前相步距已走過的 PWM tick 數
+    uint32_t    delay_30deg_cnt;  // 30度換相延遲倒數
 } MotorVZcpParam;
 
 typedef struct MotorParameter
 {
     // 系統常數
-    MotorSystemConst        system;
+    MotorSystemConst    system;
     // PWM 中斷計數
-    uint32_t                tim_tick;
+    uint32_t            tim_tick;
     // PWM 中斷 初始化遞增計數
-    uint32_t                tim_tick_init;
+    uint32_t            tim_tick_init;
     // PWM 中斷 自上次換相已過計數
-    uint32_t                tim_tick_ch_phase;
+    uint32_t            tim_tick_ch_phase;
     // 馬達控制模式 (120度與foc以及細部)
-    MotorCtrlParam          ctrl;
+    MotorCtrlParam      ctrl;
     // 馬達旋轉模式 (滑行與剎車等)
-    MotorRotateParam        rotate;
+    MotorRotateParam    rotate;
     // ADC
-    MotorADCParam          adc_h;
+    MotorADCParam       adc_h;
     // 轉子
-     MotorRotorParam        rotor;
+    MotorRotorParam     rotor;
     // 從座往轉子 順時針為負
-    MotorSpeedParame        speed;
+    MotorSpeedParame    speed;
     // 120度控制
-    MotorDEGParam           deg_h;
+    MotorDEGParam       deg_h;
     // FOC控制
-    MotorFOCParam           foc_h;
+    MotorFOCParam       foc_h;
     // PWM load duty
-    MotorPhaseDuty          final_duty;
+    MotorPhaseDuty      final_duty;
     // 除錯用
-    MotorDbg                dbg_h;
+    MotorDbg            dbg_h;
     // 記錄用
-    MotorHistoryArray       history;
+    MotorHistoryArray   history;
     // Todo 須想放在哪
-    MotorVZcpParam          zcp;
+    MotorVZcpParam      zcp;
 } MotorParameter;
 
 #endif

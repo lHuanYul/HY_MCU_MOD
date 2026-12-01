@@ -11,7 +11,7 @@
 #define PI_DIV(x)       (PI / (x)) // 180 / x
 #define DEG_TO_RAD      (PI / 180.0f)
 #define RAD_TO_DEG      (180.0f / PI)
-#define VAR_ONE_DIV(x)      (1.0f / (x))
+#define VAR_ONE_DIV(x)  (1.0f / (x))
 #define SQRT3           1.73205080756888f   // 根號3
 #define RPM_TO_OMEGA    (PI / 30.0f)
 #define OMEGA_TO_RPM    (30.0f / PI)

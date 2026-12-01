@@ -66,25 +66,28 @@ static inline void motor_vec_ctrl_park(MotorParameter *motor)
     motor->foc_h.park_h.Beta = motor->foc_h.clarke_h.Beta;
     motor->foc_h.rad_acc += motor->foc_h.rad_itpl;
     VAR_CLAMPF(motor->foc_h.rad_acc, -PI_DIV(3), PI_DIV(3));
+    float32_t exp_rad = motor->foc_h.rotor_exp_rad;
     switch (motor->ctrl.ref_sys)
     {
         case MOTOR_CTRL_FOC_POS:
         {
-            motor->foc_h.rotor_exp_rad = 0.0f;
+            exp_rad = 0.0f;
             break;
         }
-        case MOTOR_CTRL_FOC_ROT_CMD:
-            break;
+        case MOTOR_CTRL_FOC_ROT_CMD: break;
         case MOTOR_CTRL_FOC_ROT_AUTO:
         case MOTOR_CTRL_FOC_OL_VDQ:
         {
-            motor->foc_h.rotor_exp_rad += 0.001f * PI;
-            motor->foc_h.rotor_exp_rad = var_wrap_P(motor->foc_h.rotor_exp_rad, PI_MUL(2));
+            exp_rad =
+                var_wrap_P(
+                    exp_rad + (0.001f * PI),
+                    PI_MUL(2)
+                );
             break;
         }
         default:
         {
-            motor->foc_h.rotor_exp_rad = var_wrap_P(
+            exp_rad = var_wrap_P(
                 motor->foc_h.rad_acc +
                 motor->foc_h.rotor_rad +
                 motor->system.const_h.model->hall_angle_comp,
@@ -93,8 +96,9 @@ static inline void motor_vec_ctrl_park(MotorParameter *motor)
             break;
         }
     }
+    motor->foc_h.rotor_exp_rad = exp_rad;
     RESULT_CHECK_HANDLE(trigo_sin_cosf(
-        motor->foc_h.rotor_exp_rad,
+        exp_rad,
         &motor->foc_h.park_h.Sin, &motor->foc_h.park_h.Cos));
     PARK_run(&motor->foc_h.park_h);
 }
@@ -107,7 +111,10 @@ static inline void motor_vec_ctrl_pi_id_iq(MotorParameter *motor)
         case MOTOR_CTRL_FOC_OL_IQ:
         {
             // 0.4f
-            VAR_CLAMPF_STATIC(motor->foc_h.pi_Iq_h.reference, motor->speed.ref_rpm, 0.0f, 1.0f);
+            VAR_CLAMPF_STATIC(
+                motor->foc_h.pi_Iq_h.reference,
+                motor->speed.ref_rpm, 0.0f, 1.0f
+            );
             break;
         }
         default:
@@ -121,7 +128,8 @@ static inline void motor_vec_ctrl_pi_id_iq(MotorParameter *motor)
     PI_run(&motor->foc_h.pi_Id_h);
     float32_t Iq_lim = 0.0f;
     const float32_t diff =
-        VAR_SQUARE(motor->foc_h.pi_Id_h.max) - VAR_SQUARE(motor->foc_h.pi_Id_h.out_fix);
+        VAR_SQUARE(motor->foc_h.pi_Id_h.max) -
+        VAR_SQUARE(motor->foc_h.pi_Id_h.out_fix);
     if (diff > 0.0f) arm_sqrt_f32(diff, &Iq_lim);
     motor->foc_h.pi_Iq_h.max =  Iq_lim;
     motor->foc_h.pi_Iq_h.min = -Iq_lim;
@@ -137,7 +145,7 @@ static inline void motor_vec_ctrl_ipark(MotorParameter *motor)
         case MOTOR_CTRL_FOC_ROT_AUTO:
         {
             // 0.2f
-            motor->foc_h.ipark_h.Vdref = motor->speed.ref_rpm;
+            VAR_CLAMPF_STATIC(motor->foc_h.ipark_h.Vdref, motor->speed.ref_rpm, -1.0f, 1.0f);
             motor->foc_h.ipark_h.Vqref = 0.0f;
             break;
         }
@@ -145,7 +153,7 @@ static inline void motor_vec_ctrl_ipark(MotorParameter *motor)
         {
             motor->foc_h.ipark_h.Vdref = 0.0f;
             // 0.15f
-            VAR_CLAMPF_STATIC(motor->foc_h.ipark_h.Vqref, motor->speed.ref_rpm, 0.0f, 1.0f);
+            VAR_CLAMPF_STATIC(motor->foc_h.ipark_h.Vqref, motor->speed.ref_rpm, -1.0f, 1.0f);
             break;
         }
         default:
@@ -242,7 +250,8 @@ static inline void motor_vec_ctrl_svpwm(MotorParameter *motor)
 {
     if (
         arm_sqrt_f32(
-            VAR_SQUARE(motor->foc_h.svgendq_h.Ualpha) + VAR_SQUARE(motor->foc_h.svgendq_h.Ubeta),
+            VAR_SQUARE(motor->foc_h.svgendq_h.Ualpha) +
+            VAR_SQUARE(motor->foc_h.svgendq_h.Ubeta),
             &motor->foc_h.Vref_s) != ARM_MATH_SUCCESS
     ) {
         if (motor->ctrl.ref_sys == MOTOR_CTRL_FOC_SIM) motor->foc_h.Vref_s = 0.0f;
@@ -260,10 +269,11 @@ static inline void motor_vec_ctrl_svpwm(MotorParameter *motor)
     float32_t sum_T1_T2 = T1 + T2;
     if (sum_T1_T2 > MOTOR_MAX_MODULATION_INDEX)
     {
+        float32_t div_sum_T1_T2 = VAR_ONE_DIV(sum_T1_T2);
         // 等比例縮放 T1 與 T2，維持電壓向量的方向，但限制大小
-        T1 /= sum_T1_T2;
-        T2 /= sum_T1_T2;
         sum_T1_T2 = MOTOR_MAX_MODULATION_INDEX;
+        T1 *= MOTOR_MAX_MODULATION_INDEX * div_sum_T1_T2;
+        T2 *= MOTOR_MAX_MODULATION_INDEX * div_sum_T1_T2;
     }
     // T0div2: 零向量時間的一半 將整個零向量時間平均分配到PWM週期的前後兩端 讓波形中心對稱
     float32_t T0div2 = (1.0f - sum_T1_T2) * 0.5f;
