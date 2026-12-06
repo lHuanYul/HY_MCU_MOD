@@ -9,30 +9,32 @@
 inline void motor_foc_pi_init(MotorParameter *motor)
 {
 	const MotorConst *const_h   = &motor->system.const_h;
+    MotorFOCParam *foc = &motor->foc_h;
 
-    motor->foc_h.pi_omega.Kp = const_h->model->foc_spd_Kp;
-    motor->foc_h.pi_omega.Ki = const_h->model->foc_spd_Ki;
-    motor->foc_h.pi_omega.max =  1.0f;
-    motor->foc_h.pi_omega.min = -1.0f;
+    foc->pi_omega.Kp = const_h->model->foc_spd_Kp;
+    foc->pi_omega.Ki = const_h->model->foc_spd_Ki;
+    foc->pi_omega.max =  1.0f;
+    foc->pi_omega.min = -1.0f;
 
     const float32_t bw =
         motor->system.pwm_it_f / MOTOR_I_BW_INDEX * PI_MUL(2);
     const float32_t Vbase = motor->system.V_bus / SQRT3;
     motor->system.V_base = Vbase;
-    motor->foc_h.pi_Id_h.Kp = const_h->model->ll * bw / Vbase;
-    motor->foc_h.pi_Id_h.Ki = 1.0f / const_h->model->tau * motor->system.pwm_period;
-    motor->foc_h.pi_Id_h.max =  MOTOR_MAX_MODULATION_INDEX;
-    motor->foc_h.pi_Id_h.min = -MOTOR_MAX_MODULATION_INDEX;
-    motor->foc_h.pi_Iq_h.Kp = const_h->model->ll * bw / Vbase;
-    motor->foc_h.pi_Iq_h.Ki = 1.0f / const_h->model->tau * motor->system.pwm_period;
+    foc->pi_Id_h.Kp = const_h->model->ll * bw / Vbase;
+    foc->pi_Id_h.Ki = 1.0f / const_h->model->tau * motor->system.pwm_period;
+    foc->pi_Id_h.max =  MOTOR_MAX_MODULATION_INDEX;
+    foc->pi_Id_h.min = -MOTOR_MAX_MODULATION_INDEX;
+    foc->pi_Iq_h.Kp = const_h->model->ll * bw / Vbase;
+    foc->pi_Iq_h.Ki = 1.0f / const_h->model->tau * motor->system.pwm_period;
 }
 
 inline void motor_foc_reset(MotorParameter *motor)
 {
-    motor->foc_h.rad_itpl = 0.0f;
-    motor->foc_h.rad_acc = 0.0f;
-    motor->foc_h.pi_Iq_h.out_fix = 0.0f;
-    motor->foc_h.pi_Id_h.out_fix = 0.0f;
+    MotorFOCParam *foc = &motor->foc_h;
+    foc->rad_itpl = 0.0f;
+    foc->rad_acc = 0.0f;
+    foc->pi_Iq_h.out_fix = 0.0f;
+    foc->pi_Id_h.out_fix = 0.0f;
 }
 
 inline void motor_foc_hall_timer_cbi(MotorParameter *motor)
@@ -54,19 +56,21 @@ static inline Result motor_vec_ctrl_angle_upd(MotorParameter *motor)
 
 static inline void motor_vec_ctrl_clarke(MotorParameter *motor)
 {
-    motor->foc_h.clarke_h.As = motor->adc_h.u_cur.pu;
-    motor->foc_h.clarke_h.Bs = motor->adc_h.v_cur.pu;
-    motor->foc_h.clarke_h.Cs = motor->adc_h.w_cur.pu;
-    CLARKE_run_ideal(&motor->foc_h.clarke_h);
+    MotorFOCParam *foc = &motor->foc_h;
+    foc->clarke_h.As = motor->adc_h.u_cur.pu;
+    foc->clarke_h.Bs = motor->adc_h.v_cur.pu;
+    foc->clarke_h.Cs = motor->adc_h.w_cur.pu;
+    CLARKE_run_ideal(&foc->clarke_h);
 }
 
 static inline void motor_vec_ctrl_park(MotorParameter *motor)
 {
-    motor->foc_h.park_h.Alpha = motor->foc_h.clarke_h.Alpha;
-    motor->foc_h.park_h.Beta = motor->foc_h.clarke_h.Beta;
-    motor->foc_h.rad_acc += motor->foc_h.rad_itpl;
-    VAR_CLAMPF(motor->foc_h.rad_acc, -PI_DIV(3), PI_DIV(3));
-    float32_t exp_rad = motor->foc_h.rotor_exp_rad;
+    MotorFOCParam *foc = &motor->foc_h;
+    foc->park_h.Alpha = foc->clarke_h.Alpha;
+    foc->park_h.Beta = foc->clarke_h.Beta;
+    foc->rad_acc += foc->rad_itpl;
+    VAR_CLAMPF(foc->rad_acc, -PI_DIV(3), PI_DIV(3));
+    float32_t exp_rad = foc->rotor_exp_rad;
     switch (motor->ctrl.ref_sys)
     {
         case MOTOR_CTRL_FOC_POS:
@@ -88,56 +92,58 @@ static inline void motor_vec_ctrl_park(MotorParameter *motor)
         default:
         {
             exp_rad = var_wrap_P(
-                motor->foc_h.rad_acc +
-                motor->foc_h.rotor_rad +
+                foc->rad_acc +
+                foc->rotor_rad +
                 motor->system.const_h.model->hall_angle_comp,
                 PI_MUL(2)
             );
             break;
         }
     }
-    motor->foc_h.rotor_exp_rad = exp_rad;
+    foc->rotor_exp_rad = exp_rad;
     RESULT_CHECK_HANDLE(trigo_sin_cosf(
         exp_rad,
-        &motor->foc_h.park_h.Sin, &motor->foc_h.park_h.Cos));
-    PARK_run(&motor->foc_h.park_h);
+        &foc->park_h.Sin, &foc->park_h.Cos));
+    PARK_run(&foc->park_h);
 }
 
 static inline void motor_vec_ctrl_pi_id_iq(MotorParameter *motor)
 {
-    motor->foc_h.pi_Id_h.reference = 0.0f;
+    MotorFOCParam *foc = &motor->foc_h;
+    foc->pi_Id_h.reference = 0.0f;
     switch (motor->ctrl.ref_sys)
     {
         case MOTOR_CTRL_FOC_OL_IQ:
         {
             // 0.4f
             VAR_CLAMPF_STATIC(
-                motor->foc_h.pi_Iq_h.reference,
+                foc->pi_Iq_h.reference,
                 motor->speed.ref_rpm, 0.0f, 1.0f
             );
             break;
         }
         default:
         {
-            motor->foc_h.pi_Iq_h.reference = motor->foc_h.pi_omega.out_fix;
+            foc->pi_Iq_h.reference = foc->pi_omega.out_fix;
             break;
         }
     }
-    motor->foc_h.pi_Id_h.feedback  = motor->foc_h.park_h.Ds;
-    motor->foc_h.pi_Iq_h.feedback  = motor->foc_h.park_h.Qs;
-    PI_run(&motor->foc_h.pi_Id_h);
+    foc->pi_Id_h.feedback  = foc->park_h.Ds;
+    foc->pi_Iq_h.feedback  = foc->park_h.Qs;
+    PI_run(&foc->pi_Id_h);
     float32_t Iq_lim = 0.0f;
     const float32_t diff =
-        VAR_SQUARE(motor->foc_h.pi_Id_h.max) -
-        VAR_SQUARE(motor->foc_h.pi_Id_h.out_fix);
+        VAR_SQUARE(foc->pi_Id_h.max) -
+        VAR_SQUARE(foc->pi_Id_h.out_fix);
     if (diff > 0.0f) arm_sqrt_f32(diff, &Iq_lim);
-    motor->foc_h.pi_Iq_h.max =  Iq_lim;
-    motor->foc_h.pi_Iq_h.min = -Iq_lim;
-    PI_run(&motor->foc_h.pi_Iq_h);
+    foc->pi_Iq_h.max =  Iq_lim;
+    foc->pi_Iq_h.min = -Iq_lim;
+    PI_run(&foc->pi_Iq_h);
 }
 
 static inline void motor_vec_ctrl_ipark(MotorParameter *motor)
 {
+    MotorFOCParam *foc = &motor->foc_h;
     switch (motor->ctrl.ref_sys)
     {
         case MOTOR_CTRL_FOC_POS:
@@ -145,32 +151,32 @@ static inline void motor_vec_ctrl_ipark(MotorParameter *motor)
         case MOTOR_CTRL_FOC_ROT_AUTO:
         {
             // 0.2f
-            VAR_CLAMPF_STATIC(motor->foc_h.ipark_h.Vdref, motor->speed.ref_rpm, -1.0f, 1.0f);
-            motor->foc_h.ipark_h.Vqref = 0.0f;
+            VAR_CLAMPF_STATIC(foc->ipark_h.Vdref, motor->speed.ref_rpm, -1.0f, 1.0f);
+            foc->ipark_h.Vqref = 0.0f;
             break;
         }
         case MOTOR_CTRL_FOC_OL_VDQ:
         {
-            motor->foc_h.ipark_h.Vdref = 0.0f;
+            foc->ipark_h.Vdref = 0.0f;
             // 0.15f
-            VAR_CLAMPF_STATIC(motor->foc_h.ipark_h.Vqref, motor->speed.ref_rpm, -1.0f, 1.0f);
+            VAR_CLAMPF_STATIC(foc->ipark_h.Vqref, motor->speed.ref_rpm, -1.0f, 1.0f);
             break;
         }
         default:
         {
-            motor->foc_h.ipark_h.Vdref = motor->foc_h.pi_Id_h.out_fix;
-            motor->foc_h.ipark_h.Vqref = motor->foc_h.pi_Iq_h.out_fix;
+            foc->ipark_h.Vdref = foc->pi_Id_h.out_fix;
+            foc->ipark_h.Vqref = foc->pi_Iq_h.out_fix;
             break;
         }
     }
-    motor->foc_h.ipark_h.Sin = motor->foc_h.park_h.Sin;
-    motor->foc_h.ipark_h.Cos = motor->foc_h.park_h.Cos;
-    IPARK_run(&motor->foc_h.ipark_h);
+    foc->ipark_h.Sin = foc->park_h.Sin;
+    foc->ipark_h.Cos = foc->park_h.Cos;
+    IPARK_run(&foc->ipark_h);
     Result res = trigo_atan(
-        motor->foc_h.ipark_h.Alpha, motor->foc_h.ipark_h.Beta, &motor->foc_h.magn_rad);
+        foc->ipark_h.Alpha, foc->ipark_h.Beta, &foc->magn_rad);
     if (RESULT_CHECK_ERR(res))
     {
-        if (motor->ctrl.ref_sys == MOTOR_CTRL_FOC_SIM) motor->foc_h.magn_rad = 0.0f;
+        if (motor->ctrl.ref_sys == MOTOR_CTRL_FOC_SIM) foc->magn_rad = 0.0f;
         else Error_Handler();
     }
 }
@@ -181,6 +187,7 @@ static inline void motor_vec_ctrl_ipark(MotorParameter *motor)
  */
 static inline void motor_foc_bemf(MotorParameter *motor)
 {
+    MotorFOCParam *foc = &motor->foc_h;
     const MotorConst *const_h = &motor->system.const_h;
     const float32_t dt = motor->system.pwm_period; // PWM 採樣週期 (s)
 
@@ -194,36 +201,36 @@ static inline void motor_foc_bemf(MotorParameter *motor)
 
     // 3. 讀取當下實際電流 (pu) 與控制器輸出的參考電壓 (pu)
     // 註：死區時間與開關壓降會使實際電壓略小於 ipark 輸出，低速時需注意誤差
-    const float32_t i_alpha = motor->foc_h.clarke_h.Alpha;
-    const float32_t i_beta  = motor->foc_h.clarke_h.Beta;
-    const float32_t v_alpha = motor->foc_h.ipark_h.Alpha;
-    const float32_t v_beta  = motor->foc_h.ipark_h.Beta;
+    const float32_t i_alpha = foc->clarke_h.Alpha;
+    const float32_t i_beta  = foc->clarke_h.Beta;
+    const float32_t v_alpha = foc->ipark_h.Alpha;
+    const float32_t v_beta  = foc->ipark_h.Beta;
 
     // 4. 計算原始反電動勢 (V_bemf = V_s - R_s * I_s - L_s * dI_s/dt)
-    const float32_t di_alpha = i_alpha - motor->foc_h.i_alpha_prev;
-    const float32_t di_beta  = i_beta  - motor->foc_h.i_beta_prev;
+    const float32_t di_alpha = i_alpha - foc->i_alpha_prev;
+    const float32_t di_beta  = i_beta  - foc->i_beta_prev;
 
     const float32_t e_alpha_raw = v_alpha - (Rs_pu * i_alpha) - (Ls_pu * di_alpha);
     const float32_t e_beta_raw  = v_beta  - (Rs_pu * i_beta)  - (Ls_pu * di_beta);
 
     // 更新歷史電流
-    motor->foc_h.i_alpha_prev = i_alpha;
-    motor->foc_h.i_beta_prev  = i_beta;
+    foc->i_alpha_prev = i_alpha;
+    foc->i_beta_prev  = i_beta;
 
     // 5. 一階低通濾波 (LPF) 抑制 dI/dt 帶來的高頻雜訊
     // alpha_lpf = (wc * dt) / (1 + wc * dt)
-    const float32_t wc = motor->foc_h.bemf_lpf_wc; // 建議設為額定電頻率的 1~2 倍，例如 2*PI*150.0f
+    const float32_t wc = foc->bemf_lpf_wc; // 建議設為額定電頻率的 1~2 倍，例如 2*PI*150.0f
     const float32_t lpf_k = (wc * dt) / (1.0f + wc * dt);
 
-    motor->foc_h.bemf_alpha += lpf_k * (e_alpha_raw - motor->foc_h.bemf_alpha);
-    motor->foc_h.bemf_beta  += lpf_k * (e_beta_raw  - motor->foc_h.bemf_beta);
+    foc->bemf_alpha += lpf_k * (e_alpha_raw - foc->bemf_alpha);
+    foc->bemf_beta  += lpf_k * (e_beta_raw  - foc->bemf_beta);
 
     // 6. 使用硬體 CORDIC 計算反電動勢向量角度 [0, 2*PI)
     // 依據 park.c：Id = Ia*cos + Ib*sin, Iq = Ib*cos - Ia*sin
     // 當轉子在 theta 時，反電動勢方向與 q 軸同向 (-sin(theta), cos(theta))
     // 因此 atan2(E_beta, E_alpha) = theta + PI/2，需減去 PI/2 還原轉子 d 軸角度
     float32_t raw_angle = 0.0f;
-    Result res = trigo_atan(motor->foc_h.bemf_alpha, motor->foc_h.bemf_beta, &raw_angle);
+    Result res = trigo_atan(foc->bemf_alpha, foc->bemf_beta, &raw_angle);
     if (RESULT_CHECK_ERR(res))
     {
         // 靜止或反電動勢為 0 時維持原角度，避免觸發 Error_Handler
@@ -236,35 +243,37 @@ static inline void motor_foc_bemf(MotorParameter *motor)
     // trigo_atan(wc, motor->speed.elec_omega, &phase_comp);
 
     // 扣除 90 度 (PI/2) 幾何相位差，並加上濾波器延遲補償
-    motor->foc_h.bemf_rad = var_wrap_P(raw_angle - PI_DIV(2) + phase_comp, PI_MUL(2));
+    foc->bemf_rad = var_wrap_P(raw_angle - PI_DIV(2) + phase_comp, PI_MUL(2));
 }
 
 static inline void motor_vec_ctrl_svgen(MotorParameter *motor)
 {
-    motor->foc_h.svgendq_h.Ualpha = motor->foc_h.ipark_h.Alpha;
-    motor->foc_h.svgendq_h.Ubeta  = motor->foc_h.ipark_h.Beta ;
-    SVGEN_run(&motor->foc_h.svgendq_h);
+    MotorFOCParam *foc = &motor->foc_h;
+    foc->svgendq_h.Ualpha = foc->ipark_h.Alpha;
+    foc->svgendq_h.Ubeta  = foc->ipark_h.Beta ;
+    SVGEN_run(&foc->svgendq_h);
 }
 
 static inline void motor_vec_ctrl_svpwm(MotorParameter *motor)
 {
+    MotorFOCParam *foc = &motor->foc_h;
     if (
         arm_sqrt_f32(
-            VAR_SQUARE(motor->foc_h.svgendq_h.Ualpha) +
-            VAR_SQUARE(motor->foc_h.svgendq_h.Ubeta),
-            &motor->foc_h.Vref_s) != ARM_MATH_SUCCESS
+            VAR_SQUARE(foc->svgendq_h.Ualpha) +
+            VAR_SQUARE(foc->svgendq_h.Ubeta),
+            &foc->Vref_s) != ARM_MATH_SUCCESS
     ) {
-        if (motor->ctrl.ref_sys == MOTOR_CTRL_FOC_SIM) motor->foc_h.Vref_s = 0.0f;
+        if (motor->ctrl.ref_sys == MOTOR_CTRL_FOC_SIM) foc->Vref_s = 0.0f;
         else Error_Handler();
     }
-    float32_t theta = var_wrap_P(motor->foc_h.magn_rad, PI_DIV(3));
+    float32_t theta = var_wrap_P(foc->magn_rad, PI_DIV(3));
     // T1: 第一個有源向量導通時間 在該sector內靠近前一個主向量的時間比例(由sin(π/3−θ)決定)
     // T2: 第二個有源向量導通時間 在該sector內靠近下一個主向量的時間比例(由sin(θ)決定)
     float32_t T1, T2;
     RESULT_CHECK_HANDLE(trigo_sin_cosf(PI_DIV(3) - theta, &T1, NULL));
     RESULT_CHECK_HANDLE(trigo_sin_cosf(theta, &T2, NULL));
-    T1 *= motor->foc_h.Vref_s;
-    T2 *= motor->foc_h.Vref_s;
+    T1 *= foc->Vref_s;
+    T2 *= foc->Vref_s;
     // 過調變保護 (Overmodulation Protection)
     float32_t sum_T1_T2 = T1 + T2;
     if (sum_T1_T2 > MOTOR_MAX_MODULATION_INDEX)
@@ -277,54 +286,54 @@ static inline void motor_vec_ctrl_svpwm(MotorParameter *motor)
     }
     // T0div2: 零向量時間的一半 將整個零向量時間平均分配到PWM週期的前後兩端 讓波形中心對稱
     float32_t T0div2 = (1.0f - sum_T1_T2) * 0.5f;
-    switch (motor->foc_h.svgendq_h.Sector)
+    switch (foc->svgendq_h.Sector)
     {
-        case 6:
+        case 1: // 0°~60°    V1(100) V2(110)
         {
-            motor->foc_h.final_duty.u_h = T0div2 + T1 + T2;
-            motor->foc_h.final_duty.v_h = T0div2 + T2;
-            motor->foc_h.final_duty.w_h = T0div2;
+            foc->final_duty.u_h = T0div2 + T1 + T2;
+            foc->final_duty.v_h = T0div2 + T2;
+            foc->final_duty.w_h = T0div2;
             break;
         }
-        case 2:
+        case 2: // 60°~120°  V2(110) V3(010)
         {
-            motor->foc_h.final_duty.u_h = T0div2 + T1;
-            motor->foc_h.final_duty.v_h = T0div2 + T1 + T2;
-            motor->foc_h.final_duty.w_h = T0div2;
+            foc->final_duty.u_h = T0div2 + T1;
+            foc->final_duty.v_h = T0div2 + T1 + T2;
+            foc->final_duty.w_h = T0div2;
             break;
         }
-        case 3:
+        case 3: // 120°~180° V3(010) V4(011)
         {
-            motor->foc_h.final_duty.u_h = T0div2;
-            motor->foc_h.final_duty.v_h = T0div2 + T1 + T2;
-            motor->foc_h.final_duty.w_h = T0div2 + T2;
+            foc->final_duty.u_h = T0div2;
+            foc->final_duty.v_h = T0div2 + T1 + T2;
+            foc->final_duty.w_h = T0div2 + T2;
             break;
         }
-        case 1:
+        case 4: // 180°~240° V4(011) V5(001)
         {
-            motor->foc_h.final_duty.u_h = T0div2;
-            motor->foc_h.final_duty.v_h = T0div2 + T1;
-            motor->foc_h.final_duty.w_h = T0div2 + T1 + T2;
+            foc->final_duty.u_h = T0div2;
+            foc->final_duty.v_h = T0div2 + T1;
+            foc->final_duty.w_h = T0div2 + T1 + T2;
             break;
         }
-        case 5:
+        case 5: // 240°~300° V5(001) V6(101)
         {
-            motor->foc_h.final_duty.u_h = T0div2 + T2;
-            motor->foc_h.final_duty.v_h = T0div2;
-            motor->foc_h.final_duty.w_h = T0div2 + T1 + T2;
+            foc->final_duty.u_h = T0div2 + T2;
+            foc->final_duty.v_h = T0div2;
+            foc->final_duty.w_h = T0div2 + T1 + T2;
             break;
         }
-        case 4:
+        case 6: // 300°~360° V6(101) V1(100)
         {
-            motor->foc_h.final_duty.u_h = T0div2 + T1 + T2;
-            motor->foc_h.final_duty.v_h = T0div2;
-            motor->foc_h.final_duty.w_h = T0div2 + T1;
+            foc->final_duty.u_h = T0div2 + T1 + T2;
+            foc->final_duty.v_h = T0div2;
+            foc->final_duty.w_h = T0div2 + T1;
             break;
         }
     }
-    motor->foc_h.final_duty.u_l = 1.0f - motor->foc_h.final_duty.u_h;
-    motor->foc_h.final_duty.v_l = 1.0f - motor->foc_h.final_duty.v_h;
-    motor->foc_h.final_duty.w_l = 1.0f - motor->foc_h.final_duty.w_h;
+    foc->final_duty.u_l = 1.0f - foc->final_duty.u_h;
+    foc->final_duty.v_l = 1.0f - foc->final_duty.v_h;
+    foc->final_duty.w_l = 1.0f - foc->final_duty.w_h;
 }
 
 #include "main/_main.h"
@@ -386,11 +395,12 @@ void motor_foc_load(MotorParameter *motor)
 
 void motor_foc_stop_cbi(MotorParameter *motor)
 {
-    motor->foc_h.rad_itpl = 0.0f;
-    motor->foc_h.rad_acc  = 0.0f;
-    PID_reset(&motor->foc_h.pi_omega);
-    PID_reset(&motor->foc_h.pi_Id_h);
-    PID_reset(&motor->foc_h.pi_Iq_h);
+    MotorFOCParam *foc = &motor->foc_h;
+    foc->rad_itpl = 0.0f;
+    foc->rad_acc  = 0.0f;
+    PID_reset(&foc->pi_omega);
+    PID_reset(&foc->pi_Id_h);
+    PID_reset(&foc->pi_Iq_h);
 }
 
 #endif

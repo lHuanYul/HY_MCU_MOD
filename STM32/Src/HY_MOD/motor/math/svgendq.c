@@ -19,6 +19,9 @@
 //     if (svgq->Vc > 0.0f) svgq->Sector += 1;
 // }
 
+// 原始符號位編碼 -> 圖示扇區 1~6 (0° 起逆時針)
+// 6->1, 2->2, 3->3, 1->4, 5->5, 4->6 ; 0、7 為無效 (Vref = 0)
+static const uint8_t sector_map[8] = {0, 4, 2, 3, 6, 5, 1, 0};
 inline void SVGEN_run(SVGENDQ *svgq)
 {
     // 構造三個輔助變數，用於精確將扇區切分在 0, 60, 120, 180, 240, 300 度
@@ -30,10 +33,12 @@ inline void SVGEN_run(SVGENDQ *svgq)
     svgq->Vc = -temp - svgq->Ubeta;
 
     // 60度扇區判定 (Sector determination)
-    svgq->Sector = 0;
-    if (svgq->Va > 0.0f) svgq->Sector += 4;
-    if (svgq->Vb > 0.0f) svgq->Sector += 2;
-    if (svgq->Vc > 0.0f) svgq->Sector += 1;
+    uint8_t sector = 0;
+    if (svgq->Va > 0.0f) sector += 4;
+    if (svgq->Vb > 0.0f) sector += 2;
+    if (svgq->Vc > 0.0f) sector += 1;
+    // svgq->Sector = sector;
+    svgq->Sector = sector_map[sector];
 }
 
 #endif
