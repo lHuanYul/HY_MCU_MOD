@@ -111,7 +111,7 @@ void motor_rotor_I_F_trigger(MotorParameter *motor)
     MotorRotorParam *r = &motor->rotor;
     if (motor->tim_tick % r->I_F_trigger_T == 0)
     {
-        volatile uint8_t *p = &r->virtual;
+        volatile uint32_t *p = &r->virtual;
         (*p) = motor_deg_get_next_phase(motor, (*p));
         motor_rotor_hall_tim_tri(motor);
     }

@@ -284,6 +284,7 @@ void motor_switch_ctrl_system(MotorParameter *motor, MotorCtrlMode ctrl)
             break;
         }
         case MOTOR_CTRL_120_I_F_SAME:
+        case MOTOR_CTRL_120_I_F_ACCE:
         {
             motor_rotor_set_overflow(motor, 1700000000);
             phase_pwmn_off(&const_h->PWM_u);
@@ -322,6 +323,7 @@ void motor_set_ctrl_mode(MotorParameter *motor, MotorCtrlMode ctrl)
         case MOTOR_CTRL_120_NORMAL:
         case MOTOR_CTRL_120_DUTY:
         case MOTOR_CTRL_120_I_F_SAME:
+        case MOTOR_CTRL_120_I_F_ACCE:
         case MOTOR_CTRL_120_DIREC_SW:
         case MOTOR_CTRL_FOC_I_F_ACCE:
         {
