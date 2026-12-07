@@ -174,6 +174,20 @@ static void sensorless_V(MotorParameter *motor)
     }
 }
 
+/**
+ * @brief ROT_AUTO 模式下記錄霍爾邊界對應的定子磁場角度
+ * @param dir   0:正轉(pos 遞增) 1:反轉(pos 遞減)
+ * @param bound 邊界 k = pos k <-> pos k+1
+ */
+static inline void hall_bound_record(MotorParameter *motor, uint8_t dir, uint8_t bound)
+{
+    if (motor->ctrl.ref_sys != MOTOR_CTRL_FOC_ROT_AUTO) return;
+    if (bound > 5) return;
+    motor->history.hall_bound[dir][bound] = motor->foc_h.rotor_exp_rad;
+    if (motor->history.hall_bound_cnt[dir][bound] < UINT16_MAX)
+        motor->history.hall_bound_cnt[dir][bound]++;
+}
+
 static void time_upd(MotorParameter *motor, uint32_t time)
 {
     uint8_t reverse = 0;
@@ -197,12 +211,14 @@ static void time_upd(MotorParameter *motor, uint32_t time)
     {
         r->wrong = 0;
         ROTOR_HISTORY_STORE();
+        hall_bound_record(motor, 0, r->prev);
     }
     else if (r->curr == ((r->prev + 5) % 6))
     {
         r->wrong = 0;
         ROTOR_HISTORY_STORE();
         reverse = 1;
+        hall_bound_record(motor, 1, r->curr);
     }
     else
     {

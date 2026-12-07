@@ -80,6 +80,16 @@ static inline void motor_vec_ctrl_park(MotorParameter *motor)
         }
         case MOTOR_CTRL_FOC_ROT_CMD: break;
         case MOTOR_CTRL_FOC_ROT_AUTO:
+        {
+            // ref_rpm 正負決定旋轉方向, 大小決定 Vd (見 ipark)
+            exp_rad =
+                var_wrap_P(
+                    exp_rad +
+                    ((motor->speed.ref_rpm >= 0.0f) ? 1.0f : -1.0f) * (0.001f * PI),
+                    PI_MUL(2)
+                );
+            break;
+        }
         case MOTOR_CTRL_FOC_OL_VDQ:
         {
             exp_rad =
@@ -91,10 +101,12 @@ static inline void motor_vec_ctrl_park(MotorParameter *motor)
         }
         default:
         {
+            // hall_angle_comp 為正轉補償角 (正轉進入點為磁區下邊界)
+            // 反轉時進入點是磁區上邊界, 需再 +60°
             exp_rad = var_wrap_P(
-                foc->rad_acc +
-                foc->rotor_rad +
-                motor->system.const_h.model->hall_angle_comp,
+                foc->rotor_rad + foc->rad_acc +
+                motor->system.const_h.model->hall_angle_comp +
+                ((foc->rad_itpl < 0.0f) ? PI_DIV(3) : 0.0f),
                 PI_MUL(2)
             );
             break;
@@ -148,10 +160,18 @@ static inline void motor_vec_ctrl_ipark(MotorParameter *motor)
     {
         case MOTOR_CTRL_FOC_POS:
         case MOTOR_CTRL_FOC_ROT_CMD:
-        case MOTOR_CTRL_FOC_ROT_AUTO:
         {
             // 0.2f
             VAR_CLAMPF_STATIC(foc->ipark_h.Vdref, motor->speed.ref_rpm, -1.0f, 1.0f);
+            foc->ipark_h.Vqref = 0.0f;
+            break;
+        }
+        case MOTOR_CTRL_FOC_ROT_AUTO:
+        {
+            // 方向由 ref_rpm 正負決定 (見 park), Vd 取絕對值
+            float32_t vd = motor->speed.ref_rpm;
+            if (vd < 0.0f) vd = -vd;
+            VAR_CLAMPF_STATIC(foc->ipark_h.Vdref, vd, 0.0f, 1.0f);
             foc->ipark_h.Vqref = 0.0f;
             break;
         }

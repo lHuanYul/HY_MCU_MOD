@@ -29,7 +29,7 @@ typedef struct MotorModelData
     float32_t   tau;
     // 定子相電感 = rl * tau ()
     float32_t   ll;
-    // 霍爾訊號與實際電角補償 霍爾超前實際為負 ()
+    // 霍爾訊號與實際電角正轉補償 霍爾超前實際為負 (rad)
     float32_t   hall_angle_comp;
     //
     float32_t   deg_spd_Kp;
@@ -387,6 +387,13 @@ typedef struct MotorHistoryArray
     uint8_t             tick;
     volatile float32_t  id[10];
     volatile float32_t  iq[10];
+    /**
+     * ROT_AUTO 霍爾邊界記錄 (rotor_exp_rad, rad)
+     * [dir 0:正轉(pos 遞增) 1:反轉(pos 遞減)][邊界 k: pos k <-> pos k+1]
+     * 真實邊界 ≈ 正反轉平均 (抵消轉子落後磁場的角度)
+     */
+    volatile float32_t  hall_bound[2][6];
+    volatile uint16_t   hall_bound_cnt[2][6];
 } MotorHistoryArray;
 
 #define ZCP_CONFIRM_TIMES       2       // 連續確認 2 次
