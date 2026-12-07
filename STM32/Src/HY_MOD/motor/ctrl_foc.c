@@ -85,7 +85,7 @@ static inline void motor_vec_ctrl_park(MotorParameter *motor)
             exp_rad =
                 var_wrap_P(
                     exp_rad +
-                    ((motor->speed.ref_rpm >= 0.0f) ? 1.0f : -1.0f) * (0.001f * PI),
+                    ((motor->speed.ref_rpm >= 0.0f) ? 1.0f : -1.0f) * (0.01f * PI),
                     PI_MUL(2)
                 );
             break;
