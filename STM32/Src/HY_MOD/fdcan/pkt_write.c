@@ -42,12 +42,15 @@ Result fdcan_motor_idq_send(FdcanParametar *fdcan, MotorParameter *motor, uint8_
     RESULT_CHECK_HANDLE(fdcan_pkt_set_len(&pkt, sizeof(uint32_t) + sizeof(float32_t) * 10));
 
     var_u32_to_u8_be(fdcan->tim_tick, pkt.data);
-    uint8_t i, j = 0;
-    for (i = idq_sel; i < 5 + idq_sel; i++)
+    // 取最近 10 筆: idq_sel = 0 為較舊 5 筆, idq_sel = 5 為最新 5 筆
+    const MotorHistoryArray *h = &motor->history;
+    uint16_t idx = (uint16_t)((h->idq_head + MOTOR_IDQ_REC_LEN - 10U + idq_sel) % MOTOR_IDQ_REC_LEN);
+    uint8_t j;
+    for (j = 0; j < 5; j++)
     {
-        var_f32_to_u8_be(motor->history.id[i], pkt.data + 4 + j * 4);
-        var_f32_to_u8_be(motor->history.iq[i], pkt.data + 4 + (j + 5) * 4);
-        j++;
+        var_f32_to_u8_be(h->id_fbk[idx], pkt.data + 4 + j * 4);
+        var_f32_to_u8_be(h->iq_fbk[idx], pkt.data + 4 + (j + 5) * 4);
+        if (++idx >= MOTOR_IDQ_REC_LEN) idx = 0;
     }
 
     RESULT_CHECK_HANDLE(fdcan_ring_push(&fdcan->tx_buf, &pkt, 0));

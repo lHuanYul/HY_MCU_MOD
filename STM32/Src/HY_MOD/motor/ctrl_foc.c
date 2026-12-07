@@ -356,8 +356,24 @@ static inline void motor_vec_ctrl_svpwm(MotorParameter *motor)
     foc->final_duty.w_l = 1.0f - foc->final_duty.w_h;
 }
 
+/**
+ * @brief Id / Iq 監測記錄 (降採樣 MOTOR_IDQ_REC_DIV, 環形緩衝 MOTOR_IDQ_REC_LEN)
+ */
+static inline void motor_foc_idq_record(MotorParameter *motor)
+{
+    MotorHistoryArray *h = &motor->history;
+    if (h->idq_hold) return;
+    if (++h->idq_div_cnt < MOTOR_IDQ_REC_DIV) return;
+    h->idq_div_cnt = 0;
+    uint16_t i = h->idq_head;
+    h->id_fbk[i] = motor->foc_h.pi_Id_h.feedback;
+    h->iq_fbk[i] = motor->foc_h.pi_Iq_h.feedback;
+    h->iq_ref[i] = motor->foc_h.pi_Iq_h.reference;
+    if (++i >= MOTOR_IDQ_REC_LEN) i = 0;
+    h->idq_head = i;
+}
+
 #include "main/_main.h"
-#define RECORD_INTERVAL 20
 void motor_foc_run(MotorParameter *motor)
 {
     RESULT_CHECK_RET_VOID(motor_vec_ctrl_angle_upd(motor));
@@ -375,29 +391,7 @@ void motor_foc_run(MotorParameter *motor)
     motor_vec_ctrl_ipark(motor);
     motor_vec_ctrl_svgen(motor);
     motor_vec_ctrl_svpwm(motor);
-    /*
-    if (motor->tim_tick % RECORD_INTERVAL == 0)
-    {
-        // 計算降採樣後對應的 0~9 Buffer Index
-        // 利用除法消除掉沒記錄的 tick，再取餘數限制在 0~9
-        uint8_t buf_idx = (motor->tim_tick / RECORD_INTERVAL) % 10;
-
-        motor->history.id[buf_idx] = motor->foc_h.pi_Id_h.feedback;
-        motor->history.iq[buf_idx] = motor->foc_h.pi_Iq_h.feedback;
-
-        // 前半段 (0~4) 填滿時觸發 en1
-        if (buf_idx == 4)
-        {
-            fdcan_h.motor_idq_en1 = 1;
-            fdcan_h.motor_idq_en2 = 0;
-        }
-        // 後半段 (5~9) 填滿時觸發 en2
-        else if (buf_idx == 9)
-        {
-            fdcan_h.motor_idq_en1 = 0;
-            fdcan_h.motor_idq_en2 = 1;
-        }
-    }*/
+    motor_foc_idq_record(motor);
     // float32_t scale = 4095.0f / (2.0f * VAR_ONE_DIV(SQRT3));
     // float32_t dac_id = motor->foc_h.pi_Id_h.feedback * scale + 2048.0f;
     // float32_t dac_iq = motor->foc_h.pi_Iq_h.feedback * scale + 2048.0f;

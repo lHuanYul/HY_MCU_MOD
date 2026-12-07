@@ -230,8 +230,6 @@ static void time_upd(MotorParameter *motor, uint32_t time)
             // motor->foc_h.rad_itpl = 0.0f;
         }
 
-        HISTORY_STORE(motor->dbg_h.hall_wrong, motor->dbg_h.hall_wrong_c,
-            20, r->prev * 10 + r->curr);
     }
     uint32_t total = r->times_histoy.sum;
     if (total == 0) return;

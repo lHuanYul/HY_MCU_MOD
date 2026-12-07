@@ -91,10 +91,9 @@ MotorParameter
 │       └── u / v / w / uvw[3] (float32_t)
 ├── duty_load (MotorPhaseDuty) // 最終載入定時器暫存器的 PWM 占空比數據
 │   └── u / v / w / uvw[3] (float32_t)
-├── dbg_h (MotorDbg) // 偵錯用變數
-│   ├── hall_rad[8] (float32_t) // 儲存不同霍爾狀態對應的校準弧度
-│   └── hall_last (uint8_t) // 上次偵錯記錄的霍爾狀態
-└── history (MotorHistoryArray) // 歷史數據取樣緩衝區 (常用於 Scope 觀察)
-    ├── tick (uint8_t) // 取樣計數
-    ├── id[10] (volatile float32_t) // D 軸電流歷史緩衝區
-    └── iq[10] (volatile float32_t) // Q 軸電流歷史緩衝區
+└── history (MotorHistoryArray) // 歷史數據記錄 (debugger 觀察用)
+    ├── id_fbk / iq_fbk / iq_ref[MOTOR_IDQ_REC_LEN] (volatile float32_t) // Id/Iq 環形緩衝 (每 MOTOR_IDQ_REC_DIV 次 FOC 記一筆)
+    ├── idq_head (uint16_t) // 下一筆寫入位置 (最新 = head - 1)
+    ├── idq_div_cnt (uint16_t) // 降採樣計數
+    ├── idq_hold (uint8_t) // 1: 暫停記錄
+    └── hall_bound[2][6] / hall_bound_cnt[2][6] // ROT_AUTO 霍爾邊界角度 [正/反轉][邊界 k]

@@ -372,21 +372,23 @@ typedef struct MotorFOCParam
     float32_t bemf_lpf_wc;      // 低通濾波器截止角頻率 (rad/s)，例如 2*PI*100.0f
 } MotorFOCParam;
 
-// DBG: debug
-typedef struct MotorDbg
-{
-    float32_t   hall_rad[8];
-    uint8_t     hall_wrong_c;
-    uint8_t     hall_wrong[20];
-    uint8_t     hall_s_wrong_c;
-    uint8_t     hall_s_wrong[20];
-} MotorDbg;
+// Id / Iq 監測: 環形緩衝長度 與 降採樣 (每 N 次 FOC 週期記錄一筆)
+#define MOTOR_IDQ_REC_LEN   128
+#define MOTOR_IDQ_REC_DIV   20
 
 typedef struct MotorHistoryArray
 {
-    uint8_t             tick;
-    volatile float32_t  id[10];
-    volatile float32_t  iq[10];
+    /**
+     * Id / Iq 監測 (pu, 環形緩衝)
+     * idq_head 為下一筆寫入位置, 最新一筆在 idq_head - 1
+     * idq_hold = 1 時暫停記錄 (debugger 凍結觀察用)
+     */
+    volatile float32_t  id_fbk[MOTOR_IDQ_REC_LEN];
+    volatile float32_t  iq_fbk[MOTOR_IDQ_REC_LEN];
+    volatile float32_t  iq_ref[MOTOR_IDQ_REC_LEN];
+    volatile uint16_t   idq_head;
+    volatile uint16_t   idq_div_cnt;
+    volatile uint8_t    idq_hold;
     /**
      * ROT_AUTO 霍爾邊界記錄 (rotor_exp_rad, rad)
      * [dir 0:正轉(pos 遞增) 1:反轉(pos 遞減)][邊界 k: pos k <-> pos k+1]
@@ -431,8 +433,6 @@ typedef struct MotorParameter
     MotorFOCParam       foc_h;
     // PWM load duty
     MotorPhaseDuty      final_duty;
-    // 除錯用
-    MotorDbg            dbg_h;
     // 記錄用
     MotorHistoryArray   history;
     // Todo 須想放在哪
