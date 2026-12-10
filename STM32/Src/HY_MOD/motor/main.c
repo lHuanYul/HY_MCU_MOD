@@ -8,7 +8,7 @@
 #include "HY_MOD/adc/main.h"
 #include "HY_MOD/timer/dataS.h"
 
-static void motor_init_system(MotorParameter *motor)
+static void motor_init_system(MotorParam *motor)
 {
     uint8_t i;
     const MotorConst *const_h = &motor->system.const_h;
@@ -20,10 +20,10 @@ static void motor_init_system(MotorParameter *motor)
     {
         motor->system.PWM_Addr_CCR_uvw[i] = TIMER_GET_CCR_ADDR(PWM_Inst, const_h->PWM_uvw[i].pwm_ch);
     }
-    motor->system.pwm_freq =
+    motor->system.pwm_cnt_f =
         (float32_t)*const_h->PWM_tim_clk /
         (float32_t)(const_h->PWM_htimx->Init.Prescaler + 1U);
-    motor->system.pwm_period =
+    motor->system.pwm_cnt_t =
         (float32_t)(const_h->PWM_htimx->Init.Prescaler + 1U) /
         (float32_t)*const_h->PWM_tim_clk;
 
@@ -37,38 +37,58 @@ static void motor_init_system(MotorParameter *motor)
         (float32_t)(const_h->Hall_htimx->Init.Prescaler + 1U) /
         (float32_t)*const_h->Hall_tim_clk;
     motor->system.pwm_it_f =
-        motor->system.pwm_freq / (const_h->PWM_htimx->Init.Period * 2);
+        motor->system.pwm_cnt_f / (const_h->PWM_htimx->Init.Period * 2);
 
     motor->system.omega_fbk = // 單次霍爾
         (motor->system.hall_freq * PI_MUL(2)) /
         (6.0f * ((float32_t)const_h->model->pole / 2.0f) * const_h->model->gear); // 運算時再/total時間
     motor->system.foc_it_angle_itpl = // 單次霍爾
-        motor->system.pwm_period * (float32_t)(const_h->PWM_htimx->Init.Period * 2.0f)
+        motor->system.pwm_cnt_t * (float32_t)(const_h->PWM_htimx->Init.Period * 2.0f)
         * PI_DIV(3) / motor->system.hall_period;
 
-    motor->deg_h.pi_omega.Kp = const_h->model->deg_spd_Kp;
-    motor->deg_h.pi_omega.Ki = const_h->model->deg_spd_Ki;
-    motor->deg_h.pi_omega.max = 1.0f;
-    motor->deg_h.pi_omega.min = 0.0f;
+    motor->deg.pi_omega.Kp = const_h->model->deg_spd_Kp;
+    motor->deg.pi_omega.Ki = const_h->model->deg_spd_Ki;
+    motor->deg.pi_omega.max = 1.0f;
+    motor->deg.pi_omega.min = 0.0f;
     motor_foc_pi_init(motor);
 }
 
-static void motor_init_adc(MotorParameter *motor)
+/**
+ * @brief 依各通道截止頻率計算一階 IIR 係數 (取樣率 fs = pwm_it_f)
+ *        alpha = 1 - exp(-2π·fc/fs), fc <= 0 時 alpha = 1 (不濾波)
+ * @note  需在 motor_init_system() 之後、ADC 中斷啟動之前呼叫
+ */
+static void motor_init_adc_iir(MotorParam *motor)
+{
+    const float32_t fs = motor->system.pwm_it_f;
+    uint8_t i;
+    for (i = 0; i < MOTOR_ADCS_CNT; i++)
+    {
+        MotorADCData *d = &motor->adc.uvw[i];
+        d->iir_alpha = (d->iir_fc > 0.0f && fs > 0.0f)
+            ? 1.0f - expf(-(PI_MUL(2) * d->iir_fc / fs))
+            : 1.0f;
+        d->pu_raw = 0.0f;
+        d->pu     = 0.0f;
+    }
+}
+
+static void motor_init_adc(MotorParam *motor)
 {
     uint8_t i;
     for (i = 0; i < 3; i++)
-        adcm_init_load(&motor->adc_h.uvw[i].adc);
+        adcm_init_load(&motor->adc.uvw[i].adc);
     RESULT_HAL_CHECK_HANDLE(HAL_ADCEx_Calibration_Start(
-        motor->adc_h.v_cur.adc.basic.const_h.hadcx, ADC_SINGLE_ENDED));
+        motor->adc.v_cur.adc.basic.const_h.hadcx, ADC_SINGLE_ENDED));
     RESULT_HAL_CHECK_HANDLE(HAL_ADCEx_Calibration_Start(
-        motor->adc_h.u_cur.adc.basic.const_h.hadcx, ADC_SINGLE_ENDED));
+        motor->adc.u_cur.adc.basic.const_h.hadcx, ADC_SINGLE_ENDED));
     RESULT_HAL_CHECK_HANDLE(
-        HAL_ADCEx_InjectedStart(motor->adc_h.v_cur.adc.basic.const_h.hadcx));
+        HAL_ADCEx_InjectedStart(motor->adc.v_cur.adc.basic.const_h.hadcx));
     RESULT_HAL_CHECK_HANDLE(
-        HAL_ADCEx_InjectedStart_IT(motor->adc_h.u_cur.adc.basic.const_h.hadcx));
+        HAL_ADCEx_InjectedStart_IT(motor->adc.u_cur.adc.basic.const_h.hadcx));
 }
 
-static void motor_init_timer(MotorParameter *motor)
+static void motor_init_timer(MotorParam *motor)
 {
     uint8_t i;
     const MotorConst *const_h = &motor->system.const_h;
@@ -88,10 +108,11 @@ static void motor_init_timer(MotorParameter *motor)
     HAL_TIMEx_HallSensor_Start_IT(const_h->Hall_htimx);
 }
 
-void motor_init(MotorParameter *motor)
+void motor_init(MotorParam *motor)
 {
-    motor->tim_tick_init = 0;
+    motor->init_tick = 0;
     motor_init_system(motor);
+    motor_init_adc_iir(motor);
     motor_init_adc(motor);
     motor_init_timer(motor);
 
@@ -107,15 +128,15 @@ void motor_init(MotorParameter *motor)
 
 /* ---------- Motor timer ---------- */
 
-inline void motor_timer_load_inner(MotorParameter *motor, uint32_t u, uint32_t v, uint32_t w)
+inline void motor_timer_load_inner(MotorParam *motor, uint32_t u, uint32_t v, uint32_t w)
 {
-    MotorSystemConst *c = &motor->system;
+    MotorSystemParam *c = &motor->system;
     *(c->PWM_Addr_CCR_u) = u;
     *(c->PWM_Addr_CCR_v) = v;
     *(c->PWM_Addr_CCR_w) = w;
 }
 
-void motor_timer_load(MotorParameter *motor)
+void motor_timer_load(MotorParam *motor)
 {
     MotorPhaseDuty *d = &motor->final_duty;
     VAR_CLAMPF(d->u_h, 0.0f, 1.0f);
@@ -150,35 +171,47 @@ static inline void phase_pwmn_on(const MotorPhaseConst *phase)
 
 /* ---------- Motor adc ---------- */
 
-inline void motor_adcs_init(MotorParameter *motor)
+inline void motor_adcs_init(MotorParam *motor)
 {
-    MotorADCParam *a = &motor->adc_h;
+    MotorADCParam *a = &motor->adc;
     uint8_t i;
     for (i = 0; i < MOTOR_ADCS_CNT; i++)
     {
         adcm_offset_set(&a->uvw[i].adc);
+        // 偏移量更新後清除濾波狀態, 避免舊值暫態
+        a->uvw[i].pu_raw = 0.0f;
+        a->uvw[i].pu     = 0.0f;
     }
 }
 
-inline void motor_adcs_I_inject(MotorParameter *motor)
+/**
+ * @brief 更新標么值並套用一階 IIR 低通
+ */
+static inline void motor_adc_pu_upd(MotorADCData *d, float32_t raw)
 {
-    MotorADCParam *a = &motor->adc_h;
+    d->pu_raw = raw;
+    d->pu += d->iir_alpha * (raw - d->pu);
+}
+
+inline void motor_adcs_I_inject(MotorParam *motor)
+{
+    MotorADCParam *a = &motor->adc;
     adc_upd_inject(&a->u_cur.adc.basic);
     adc_upd_inject(&a->v_cur.adc.basic);
     adc_upd_inject(&a->w_cur.adc.basic);
 }
 
-inline void motor_adcs_V_inject(MotorParameter *motor)
+inline void motor_adcs_V_inject(MotorParam *motor)
 {
-    MotorADCParam *a = &motor->adc_h;
+    MotorADCParam *a = &motor->adc;
     adc_upd_inject(&a->u_vol.adc.basic);
     adc_upd_inject(&a->v_vol.adc.basic);
     adc_upd_inject(&a->w_vol.adc.basic);
 }
 
-void motor_adcs_I_calculate(MotorParameter *motor)
+void motor_adcs_I_calculate(MotorParam *motor)
 {
-    MotorADCParam *a = &motor->adc_h;
+    MotorADCParam *a = &motor->adc;
     adcm_update(&a->u_cur.adc);
     adcm_update(&a->v_cur.adc);
     adcm_update(&a->w_cur.adc);
@@ -194,21 +227,18 @@ void motor_adcs_I_calculate(MotorParameter *motor)
     a->total_i = total;
 
     const float32_t inv_i_rated = motor->system.I_base_inv;
-    a->u_cur.pu =
-        (a->u_cur.adc.value - avg) * inv_i_rated;
-    a->v_cur.pu =
-        (a->v_cur.adc.value - avg) * inv_i_rated;
-    a->w_cur.pu =
-        (a->w_cur.adc.value - avg) * inv_i_rated;
+    motor_adc_pu_upd(&a->u_cur, (a->u_cur.adc.value - avg) * inv_i_rated);
+    motor_adc_pu_upd(&a->v_cur, (a->v_cur.adc.value - avg) * inv_i_rated);
+    motor_adc_pu_upd(&a->w_cur, (a->w_cur.adc.value - avg) * inv_i_rated);
 }
 
-void motor_adcs_V_calculate(MotorParameter *motor)
+void motor_adcs_V_calculate(MotorParam *motor)
 {
     // 消磁遮蔽
     motor->tim_tick_ch_phase++;
     if (motor->tim_tick_ch_phase < DEMAG_BLANKING_TICKS) return;
 
-    MotorADCParam *a = &motor->adc_h;
+    MotorADCParam *a = &motor->adc;
 
     adcm_update(&a->u_vol.adc);
     adcm_update(&a->v_vol.adc);
@@ -225,23 +255,20 @@ void motor_adcs_V_calculate(MotorParameter *motor)
     a->avg_v = avg;
 
     float32_t inv_v_rated = VAR_ONE_DIV(motor->system.const_h.model->rated_voltage);
-    a->u_vol.pu =
-        (a->u_vol.adc.value - avg) * inv_v_rated;
-    a->v_vol.pu =
-        (a->v_vol.adc.value - avg) * inv_v_rated;
-    a->w_vol.pu =
-        (a->w_vol.adc.value - avg) * inv_v_rated;
+    motor_adc_pu_upd(&a->u_vol, (a->u_vol.adc.value - avg) * inv_v_rated);
+    motor_adc_pu_upd(&a->v_vol, (a->v_vol.adc.value - avg) * inv_v_rated);
+    motor_adc_pu_upd(&a->w_vol, (a->w_vol.adc.value - avg) * inv_v_rated);
 }
 
 /* ---------- Motor set ---------- */
 
-void motor_set_speed(MotorParameter *motor, float32_t rpm)
+void motor_set_speed(MotorParam *motor, float32_t rpm)
 {
     motor->speed.ref_rpm = rpm;
     motor->speed.ref_omega = rpm * RPM_TO_OMEGA;
 }
 
-void motor_set_rotate_mode(MotorParameter *motor, MotorRotateMode mode)
+void motor_set_rotate_mode(MotorParam *motor, MotorRotateMode mode)
 {
     if (motor->rotate.ref_user == mode) return;
     switch (mode)
@@ -262,7 +289,7 @@ void motor_set_rotate_mode(MotorParameter *motor, MotorRotateMode mode)
     motor->rotate.ref_user = mode;
 }
 
-void motor_switch_ctrl_system(MotorParameter *motor, MotorCtrlMode ctrl)
+void motor_switch_ctrl_system(MotorParam *motor, MotorCtrlMode ctrl)
 {
     const MotorConst *const_h = &motor->system.const_h;
     switch (ctrl)
@@ -310,7 +337,7 @@ void motor_switch_ctrl_system(MotorParameter *motor, MotorCtrlMode ctrl)
     motor->ctrl.ref_sys = ctrl;
 }
 
-void motor_set_ctrl_mode(MotorParameter *motor, MotorCtrlMode ctrl)
+void motor_set_ctrl_mode(MotorParam *motor, MotorCtrlMode ctrl)
 {
     switch (ctrl)
     {
@@ -339,7 +366,7 @@ void motor_set_ctrl_mode(MotorParameter *motor, MotorCtrlMode ctrl)
         case MOTOR_CTRL_FOC_OL_IQ:
         {
             motor_switch_ctrl_system(motor, ctrl);
-            motor->foc_h.tim_tick_init = 0;
+            motor->foc.start_tick = 0;
             break;
         }
     }
@@ -349,7 +376,7 @@ void motor_set_ctrl_mode(MotorParameter *motor, MotorCtrlMode ctrl)
 /* ---------- Motor main ---------- */
 
 // 主要程式皆由 callback 處理
-__weak void motor_main(MotorParameter *motor)
+__weak void motor_main(MotorParam *motor)
 {
 }
 

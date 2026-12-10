@@ -20,7 +20,7 @@ Result fdcan_pkt_write_test(FdcanParametar *fdcan)
 
 #ifdef MCU_MOTOR_CTRL
 
-Result fdcan_motor_rpm_send(FdcanParametar *fdcan, MotorParameter *motor)
+Result fdcan_motor_rpm_send(FdcanParametar *fdcan, MotorParam *motor)
 {
     FdcanPkt pkt = {0};
     fdcan_pkt_set_id(&pkt, CAN_ID_WHEEL_RET_RPM);
@@ -35,7 +35,7 @@ Result fdcan_motor_rpm_send(FdcanParametar *fdcan, MotorParameter *motor)
     return RESULT_OK(fdcan);
 }
 
-Result fdcan_motor_idq_send(FdcanParametar *fdcan, MotorParameter *motor, uint8_t idq_sel)
+Result fdcan_motor_idq_send(FdcanParametar *fdcan, MotorParam *motor, uint8_t idq_sel)
 {
     FdcanPkt pkt = {0};
     fdcan_pkt_set_id(&pkt, CAN_ID_WHEEL_RET_IDQ);
@@ -61,7 +61,7 @@ Result fdcan_motor_idq_send(FdcanParametar *fdcan, MotorParameter *motor, uint8_
 
 #ifdef MCU_VEHICLE_MAIN
 
-static Result fdcan_pkt_write_motor(FdcanParametar *fdcan, MotorParameter *motor)
+static Result fdcan_pkt_write_motor(FdcanParametar *fdcan, MotorParam *motor)
 {
     FdcanPkt pkt = {0};
     fdcan_pkt_set_id(&pkt, motor->fdcan_id);

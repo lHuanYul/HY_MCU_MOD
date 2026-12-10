@@ -93,43 +93,43 @@ static const StepDriveLUT STEP_DRIVE_TABLE[] = {
     }
 };
 
-inline bool motor_deg_zcp_match(MotorParameter *motor)
+inline bool motor_deg_zcp_match(MotorParam *motor)
 {
-    const StepDriveLUT *cfg = &STEP_DRIVE_TABLE[motor->deg_h.load_phase_id];
+    const StepDriveLUT *cfg = &STEP_DRIVE_TABLE[motor->deg.load_phase_id];
 
     // 利用 zcp (0, 1, -1) 自動過濾非懸空相，並自動翻轉下降相的極性
     // 因為非懸空相的 zcp 均為 0，三項相加等同只取出「懸空相的定向投影值」
     float32_t zcp_val =
-        (motor->adc_h.u_vol.pu * (float32_t)cfg->u_zcp) +
-        (motor->adc_h.v_vol.pu * (float32_t)cfg->v_zcp) +
-        (motor->adc_h.w_vol.pu * (float32_t)cfg->w_zcp);
+        (motor->adc.u_vol.pu * (float32_t)cfg->u_zcp) +
+        (motor->adc.v_vol.pu * (float32_t)cfg->v_zcp) +
+        (motor->adc.w_vol.pu * (float32_t)cfg->w_zcp);
     
     return (zcp_val > ZCP_THRESHOLD_PU) ? 1 : 0;
 }
 
-inline void motor_deg_pi_setup(MotorParameter *motor)
+inline void motor_deg_pi_setup(MotorParam *motor)
 {
-    motor->deg_h.pi_omega.Kp = motor->system.const_h.model->deg_spd_Kp;
-    motor->deg_h.pi_omega.Ki = motor->system.const_h.model->deg_spd_Ki;
-    motor->deg_h.pi_omega.max = 1.0f;
-    motor->deg_h.pi_omega.min = 0.0f;
+    motor->deg.pi_omega.Kp = motor->system.const_h.model->deg_spd_Kp;
+    motor->deg.pi_omega.Ki = motor->system.const_h.model->deg_spd_Ki;
+    motor->deg.pi_omega.max = 1.0f;
+    motor->deg.pi_omega.min = 0.0f;
 }
 
-inline uint8_t motor_deg_get_next_phase(MotorParameter *motor, uint8_t phase)
+inline uint8_t motor_deg_get_next_phase(MotorParam *motor, uint8_t phase)
 {
     if (phase >= MOTOR_HALL_OF) return MOTOR_HALL_OF;
-    if (!motor->deg_h.reverse)
+    if (!motor->deg.reverse)
         return ((phase + 1) % 6);
     else
         return ((phase + 5) % 6);
 }
 
-static void ctrl_load(MotorParameter *motor)
+static void ctrl_load(MotorParam *motor)
 {
-    const StepDriveLUT  *cfg = &STEP_DRIVE_TABLE[motor->deg_h.load_phase_id];
+    const StepDriveLUT  *cfg = &STEP_DRIVE_TABLE[motor->deg.load_phase_id];
     const MotorConst    *c   = &motor->system.const_h;
-    MotorPhaseDuty      *f_d = &motor->deg_h.final_duty;
-    float32_t           duty = motor->deg_h.load_duty_val;
+    MotorPhaseDuty      *f_d = &motor->deg.final_duty;
+    float32_t           duty = motor->deg.load_duty_val;
 
     f_d->u_h = duty * cfg->u_h;
     f_d->v_h = duty * cfg->v_h;
@@ -144,30 +144,30 @@ static void ctrl_load(MotorParameter *motor)
     GPIO_WRITE_R(c->PWM_u.pwmn_gpio, cfg->u_l_en);
     GPIO_WRITE_R(c->PWM_v.pwmn_gpio, cfg->v_l_en);
     GPIO_WRITE_R(c->PWM_w.pwmn_gpio, cfg->w_l_en);
-    motor->final_duty = motor->deg_h.final_duty;
+    motor->final_duty = motor->deg.final_duty;
     motor_timer_load(motor);
 }
 
-void motor_deg_test(MotorParameter *motor)
+void motor_deg_test(MotorParam *motor)
 {
     switch (motor->ctrl.ref_sys)
     {
         case MOTOR_CTRL_TEST_HIGH:
         {
-            motor->deg_h.load_duty_val = 1.0f;
-            motor->deg_h.load_phase_id = 6;
+            motor->deg.load_duty_val = 1.0f;
+            motor->deg.load_phase_id = 6;
             break;
         }
         case MOTOR_CTRL_TEST_LOW:
         {
-            motor->deg_h.load_duty_val = 1.0f;
-            motor->deg_h.load_phase_id = 7;
+            motor->deg.load_duty_val = 1.0f;
+            motor->deg.load_phase_id = 7;
             break;
         }
         case MOTOR_CTRL_TEST_WAVE:
         {
-            motor->deg_h.load_duty_val = 0.3f;
-            motor->deg_h.load_phase_id = 6;
+            motor->deg.load_duty_val = 0.3f;
+            motor->deg.load_phase_id = 6;
             break;
         }
         default: return;
@@ -175,37 +175,37 @@ void motor_deg_test(MotorParameter *motor)
     ctrl_load(motor);
 }
 
-void motor_deg_120_load(MotorParameter *motor, uint8_t id)
+void motor_deg_120_load(MotorParam *motor, uint8_t id)
 {
     switch (motor->rotate.ref_sys)
     {
     	case MOTOR_ROTATE_UNINIT: return;
         case MOTOR_ROTATE_COAST:
         {
-            motor->deg_h.load_duty_val = 1.0f;
-            motor->deg_h.load_phase_id = 8;
+            motor->deg.load_duty_val = 1.0f;
+            motor->deg.load_phase_id = 8;
             break;
         }
         case MOTOR_ROTATE_BREAK:
         case MOTOR_ROTATE_LOCK:
         {
-            motor->deg_h.load_phase_id = 7;
+            motor->deg.load_phase_id = 7;
             break;
         }
         case MOTOR_ROTATE_NORMAL:
         {
-            if (!motor->deg_h.reverse)
-                motor->deg_h.load_phase_id = id;
+            if (!motor->deg.reverse)
+                motor->deg.load_phase_id = id;
             else
-                motor->deg_h.load_phase_id = (id + 3) % 6;
+                motor->deg.load_phase_id = (id + 3) % 6;
             break;
         }
         case MOTOR_ROTATE_LOCK_FIN:
         {
-            motor->deg_h.load_duty_val = 0.2f;
+            motor->deg.load_duty_val = 0.2f;
             // Todo
             // motor->rotor.virtual = motor->rotor.curr;
-            motor->deg_h.load_phase_id = motor->rotor.virtual;
+            motor->deg.load_phase_id = motor->rotor.virtual;
             break;
         }
     }
@@ -235,7 +235,7 @@ void deg_ctrl_180_load(MotorParameter *motor)
     {
         case MOTOR_ROTATE_COAST:
         {
-            motor->deg_h.duty_val = 1.0f;
+            motor->deg.duty_val = 1.0f;
             for (i = 0; i < 3; i++) seq[i] = seq_map_180[6][i];
             break;
         }
@@ -249,7 +249,7 @@ void deg_ctrl_180_load(MotorParameter *motor)
         {
             for (i = 0; i < 3; i++)
             {
-                if (!motor->deg_h.reverse)
+                if (!motor->deg.reverse)
                     seq[i] = seq_map_180[index_180_ccw[motor->rotor.curr]][i];
                 else
                     seq[i] = seq_map_180[ index_180_cw[motor->rotor.curr]][i];
@@ -258,7 +258,7 @@ void deg_ctrl_180_load(MotorParameter *motor)
         }
         case MOTOR_ROTATE_LOCK_FIN:
         {
-            motor->deg_h.duty_val = 0.2f;
+            motor->deg.duty_val = 0.2f;
             for (i = 0; i < 3; i++)
                 seq[i] = seq_map_180[index_180_lock[motor->rotor.curr]][i];
             break;
@@ -268,11 +268,11 @@ void deg_ctrl_180_load(MotorParameter *motor)
     {
         if (seq[i] == _HIGH_)
         {
-            motor->deg_h.duty_h.uvw[i] = motor->deg_h.duty_val;
+            motor->deg.duty_h.uvw[i] = motor->deg.duty_val;
         }
         else
         {
-            motor->deg_h.duty_h.uvw[i] = 0;
+            motor->deg.duty_h.uvw[i] = 0;
         }
     }
 }
@@ -280,19 +280,19 @@ void deg_ctrl_180_load(MotorParameter *motor)
 
 #include "HY_MOD/motor/rotor.h"
 
-Result motor_deg_reverse_upd(MotorParameter *motor)
+Result motor_deg_reverse_upd(MotorParam *motor)
 {
     if (fabsf(motor->speed.fbk_omega) > motor->speed.save_stop_omega)
         return RESULT_ERROR(RESULT_ERROR_FAIL);
     
-    motor->deg_h.reverse = (motor->speed.ref_omega < 0.0f);
+    motor->deg.reverse = (motor->speed.ref_omega < 0.0f);
     return RESULT_OK(motor);
 }
 
-void motor_deg_check_reverse(MotorParameter *motor)
+void motor_deg_check_reverse(MotorParam *motor)
 {
     if (motor->speed.ref_omega == 0.0f) return;
-    if (motor->deg_h.reverse == (motor->speed.ref_omega < 0.0f)) return;
+    if (motor->deg.reverse == (motor->speed.ref_omega < 0.0f)) return;
 
     if (RESULT_CHECK_OK(motor_deg_reverse_upd(motor)))
     {
@@ -304,7 +304,7 @@ void motor_deg_check_reverse(MotorParameter *motor)
     motor_switch_ctrl_system(motor, MOTOR_CTRL_120_DIREC_SW);
 }
 
-void motor_deg_proc_safe_reverse(MotorParameter *motor)
+void motor_deg_proc_safe_reverse(MotorParam *motor)
 {
     if (RESULT_CHECK_ERR(motor_deg_reverse_upd(motor)))
     {
@@ -317,9 +317,9 @@ void motor_deg_proc_safe_reverse(MotorParameter *motor)
     return;
 }
 
-void motor_deg_stop_cbi(MotorParameter *motor)
+void motor_deg_stop_cbi(MotorParam *motor)
 {
-    PID_reset(&motor->deg_h.pi_omega);
+    PID_reset(&motor->deg.pi_omega);
 }
 
 #endif

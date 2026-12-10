@@ -7,7 +7,7 @@
 #include "HY_MOD/motor/main.h"
 #include "HY_MOD/fdcan/pkt_write.h"
 
-__weak void motor_start_spin(MotorParameter *motor)
+__weak void motor_start_spin(MotorParam *motor)
 {
     motor_set_rotor_mode(motor, MOTOR_SENSOR_HALL_EXTI);
     motor_set_ctrl_mode(motor, MOTOR_CTRL_FOC_NORMAL);
@@ -18,7 +18,7 @@ __weak void motor_start_spin(MotorParameter *motor)
 /**
  * void HAL_TIM_PeriodElapsedCallback_OWN(TIM_HandleTypeDef *htim)
  */
-void motor_stop_cb(MotorParameter *motor)
+void motor_stop_cb(MotorParam *motor)
 {
     motor_rotor_stop_cbi(motor);
     motor_deg_stop_cbi(motor);
@@ -28,13 +28,13 @@ void motor_stop_cb(MotorParameter *motor)
 /**
  * void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim)
  */
-void motor_hall_timer_cb(MotorParameter *motor)
+void motor_hall_timer_cb(MotorParam *motor)
 {
     motor_rotor_hall_timer_cbi(motor);
     motor_foc_hall_timer_cbi(motor);
 }
 
-static inline void rotate_status_upd(MotorParameter *motor)
+static inline void rotate_status_upd(MotorParam *motor)
 {
     // if (HAL_GetTick() - motor->fdcan_alive >= 1000)
     // {
@@ -50,7 +50,7 @@ static inline void rotate_status_upd(MotorParameter *motor)
         case MOTOR_ROTATE_BREAK:
         case MOTOR_ROTATE_LOCK_FIN:
         {
-            motor->deg_h.load_duty_val = 0.5f;
+            motor->deg.load_duty_val = 0.5f;
             motor_switch_ctrl_system(motor, MOTOR_CTRL_120_NORMAL);
             break;
         }
@@ -64,19 +64,19 @@ static inline void rotate_status_upd(MotorParameter *motor)
         }
         case MOTOR_ROTATE_NORMAL:
         {
-            motor->deg_h.pi_omega.reference = motor->speed.ref_omega;
-            motor->deg_h.pi_omega.feedback = motor->speed.fbk_omega;
-            motor->foc_h.pi_omega.reference = motor->speed.ref_omega;
-            motor->foc_h.pi_omega.feedback = motor->speed.fbk_omega;
-            PI_run(&motor->deg_h.pi_omega);
-            PI_run(&motor->foc_h.pi_omega);
+            motor->deg.pi_omega.reference = motor->speed.ref_omega;
+            motor->deg.pi_omega.feedback = motor->speed.fbk_omega;
+            motor->foc.pi_omega.reference = motor->speed.ref_omega;
+            motor->foc.pi_omega.feedback = motor->speed.fbk_omega;
+            PI_run(&motor->deg.pi_omega);
+            PI_run(&motor->foc.pi_omega);
             switch (motor->ctrl.ref_sys)
             {
                 case MOTOR_CTRL_120_I_F_SAME:
                 case MOTOR_CTRL_120_DUTY:
                 {
                     VAR_CLAMPF_STATIC(
-                        motor->deg_h.load_duty_val,
+                        motor->deg.load_duty_val,
                         fabsf(motor->speed.ref_rpm),
                         0.0f, 1.0f
                     );
@@ -84,7 +84,7 @@ static inline void rotate_status_upd(MotorParameter *motor)
                 }
                 default:
                 {
-                    motor->deg_h.load_duty_val = motor->deg_h.pi_omega.out_fix;
+                    motor->deg.load_duty_val = motor->deg.pi_omega.out_fix;
                     break;
                 }
             }
@@ -100,7 +100,7 @@ static inline void rotate_status_upd(MotorParameter *motor)
  */
 #define PWM_TIM_IT_CNT_MAX  200000 // 10s
 #define ROTATE_I_F_SAME_T 10000
-void motor_pwm_cb(MotorParameter *motor)
+void motor_pwm_cb(MotorParam *motor)
 {
     // ADC 取值
     motor_adcs_I_inject(motor);
@@ -114,7 +114,7 @@ void motor_pwm_cb(MotorParameter *motor)
     MotorRotorParam *r = &motor->rotor;
 
     // 前幾周期消磁遮蔽
-    if (motor->zcp.comm_ticks >= DEMAG_BLANKING_TICKS)
+    if (motor->rotor.zcp.comm_ticks >= DEMAG_BLANKING_TICKS)
     {
         motor_adcs_V_calculate(motor);
     }
@@ -127,10 +127,10 @@ void motor_pwm_cb(MotorParameter *motor)
     	case MOTOR_CTRL_UNINIT: break;
         case MOTOR_CTRL_INIT:
         {
-            motor->tim_tick_init++;
-            if (motor->tim_tick_init >= 20000)
+            motor->init_tick++;
+            if (motor->init_tick >= 20000)
             {
-                motor->tim_tick_init = 0;
+                motor->init_tick = 0;
                 motor_adcs_init(motor);
                 motor_start_spin(motor);
             }
@@ -187,10 +187,10 @@ void motor_pwm_cb(MotorParameter *motor)
             motor_foc_run(motor);
             motor_deg_120_load(motor, r->curr);
             // Todo
-            motor->foc_h.tim_tick_init++;
-            if (motor->foc_h.tim_tick_init >= 20000)
+            motor->foc.start_tick++;
+            if (motor->foc.start_tick >= 20000)
             {
-                motor->foc_h.tim_tick_init = 0;
+                motor->foc.start_tick = 0;
                 motor_foc_reset(motor);
             }
             break;

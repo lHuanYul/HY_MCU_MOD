@@ -94,7 +94,7 @@ FOC 運轉時，Hall A 和 U 相電壓不同相，而且波形在 Hall 邊緣有
 .hall_angle_comp = PI_DIV(6) * 9.0f,  // 270° 正轉補償角
 ```
 
-`ctrl_foc.c` → `motor_vec_ctrl_park()` 的 default 分支：
+`ctrl_foc.c` → `vec_ctrl_park()` 的 default 分支：
 
 ```c
 // hall_angle_comp 為正轉補償角 (正轉進入點為磁區下邊界)

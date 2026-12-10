@@ -49,7 +49,7 @@ MotorParameter
 │   ├── fbk_omega (float32_t) // 回授角速度 (rad/s)
 │   └── save_stop_omega (float32_t) // 安全停轉角速度阈值
 ├── tim_tick (uint32_t) // 計時中斷計數
-├── adc_h (MotorADC) // 電流 ADC 數據
+├── adc (MotorADC) // 電流 ADC 數據
 │   ├── adc_u / adc_v / adc_w (AdcCurrentParameter*) // 各相 ADC 配置結構體指標
 │   ├── adc_uvw[3] (AdcCurrentParameter*)
 │   ├── u / v / w (float32_t) // 各相電流標么值 (Per-Unit)
@@ -65,14 +65,14 @@ MotorParameter
 │   ├── virtual (volatile uint8_t) // 虛擬霍爾相位 (用於自動旋轉測試)
 │   └── stop_tick (uint32_t) // 停轉判定計時器
 ├── sless_h (MotorSLessParam) // 無感測器控制參數 (保留擴充用)
-├── deg_h (MotorDEGParameter) // 120度方波控制參數
+├── deg (MotorDEGParameter) // 120度方波控制參數
 │   ├── reverse (bool) // 反轉標記
 │   ├── duty_val (float32_t) // DEG 模式總占空比值
 │   ├── duty_h (MotorPhaseDuty) // DEG 模式三相個別占空比
 │   │   └── u / v / w / uvw[3] (float32_t)
 │   ├── pi_omega (PI_CTRL) // 速度環 PI 控制器
 │   └── pi_current (PI_CTRL) // 電流環 PI 控制器
-├── foc_h (MotorFOCParameter) // FOC 核心控制參數
+├── foc (MotorFOCParameter) // FOC 核心控制參數
 │   ├── init_cnt (uint32_t) // FOC 初始化計數
 │   ├── clarke_h (CLARKE) // Clarke 轉換結構體
 │   ├── hall_rad (float32_t) // 目前霍爾位置對應的弧度

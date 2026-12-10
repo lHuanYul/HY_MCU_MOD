@@ -16,7 +16,7 @@ Result fdcan_pkt_ist_read(FdcanParametar *fdcan, FdcanPkt *pkt)
     {
         case CAN_ID_WHEEL_SET_RPM:
         {
-            MotorParameter *motor = &motor_h;
+            MotorParam *motor = &motor_h;
             fdcan->motor_alive = HAL_GetTick();
             RESULT_CHECK_RET_RES(fdcan_pkt_get_byte(pkt, 0, &code));
             switch (code)
@@ -47,8 +47,8 @@ Result fdcan_pkt_ist_read(FdcanParametar *fdcan, FdcanPkt *pkt)
                 }
                 case (uint8_t)0xF0:
                 {
-                    motor->foc_h.rotor_exp_rad =
-                        var_wrap_P(motor->foc_h.rotor_exp_rad + PI_DIV(6), PI_MUL(2));
+                    motor->foc.rotor_exp_rad =
+                        var_wrap_P(motor->foc.rotor_exp_rad + PI_DIV(6), PI_MUL(2));
                     return RESULT_OK(fdcan);
                 }
                 case CMD_WHEEL_B0_FDCAN:
