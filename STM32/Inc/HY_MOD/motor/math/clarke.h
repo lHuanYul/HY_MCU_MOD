@@ -14,8 +14,14 @@ typedef struct CLARKE {
         };
         float32_t ABC[3];
     };
-    float32_t Alpha;    // Output: stationary d-axis stator variable 
-    float32_t Beta;     // Output: stationary q-axis stator variable
+    // Output: 靜止座標 αβ (可用 .Alpha/.Beta 或整包 .ab 傳遞)
+    union {
+        struct {
+            float32_t Alpha;
+            float32_t Beta;
+        };
+        ALPHA_BETA ab;
+    };
 } CLARKE;
 
 void CLARKE_run_ideal(CLARKE *clarke);

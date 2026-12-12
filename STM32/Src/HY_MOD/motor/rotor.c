@@ -183,7 +183,7 @@ static inline void hall_bound_record(MotorParam *motor, uint8_t dir, uint8_t bou
 {
     if (motor->ctrl.ref_sys != MOTOR_CTRL_FOC_ROT_AUTO) return;
     if (bound > 5) return;
-    motor->history.hall_bound[dir][bound] = motor->foc.rotor_exp_rad;
+    motor->history.hall_bound[dir][bound] = motor->foc.d_rad;
     if (motor->history.hall_bound_cnt[dir][bound] < UINT16_MAX)
         motor->history.hall_bound_cnt[dir][bound]++;
 }

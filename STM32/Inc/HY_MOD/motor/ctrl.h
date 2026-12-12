@@ -68,6 +68,7 @@ void motor_deg_stop_cbi(MotorParam *motor);
 // ---------- Control FOC ----------
 
 void motor_foc_pi_init(MotorParam *motor);
+void motor_foc_bemf_init(MotorParam *motor);
 void motor_foc_reset(MotorParam *motor);
 void motor_foc_hall_timer_cbi(MotorParam *motor);
 void motor_foc_run(MotorParam *motor);

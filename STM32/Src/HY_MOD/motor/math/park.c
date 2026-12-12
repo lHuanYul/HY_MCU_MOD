@@ -1,20 +1,20 @@
 #include "HY_MOD/motor/math/park.h"
 #ifdef HY_MOD_STM32_MOTOR
 
-// Id = Ialpha * cos(theta) + Ibata * sin(theta)
-// Iq = Ibata * cos(theta) - Ialpha * sin(theta)
-inline void PARK_run(PARK *park)
+// D = Alpha * cos(theta) + Beta * sin(theta)
+// Q = Beta * cos(theta) - Alpha * sin(theta)
+inline void PARK_run(const ALPHA_BETA *ab, const SIN_COS *sc, DQ *dq)
 {
-    park->Ds = (park->Alpha * park->Cos) + (park->Beta  * park->Sin);
-    park->Qs = (park->Beta  * park->Cos) - (park->Alpha * park->Sin);
+    dq->D = (ab->Alpha * sc->Cos) + (ab->Beta  * sc->Sin);
+    dq->Q = (ab->Beta  * sc->Cos) - (ab->Alpha * sc->Sin);
 }
 
-// Valpha = Vd * cos(theta) - Vq * sin(theta)
-// Vbata = Vd * sin(theta) + Vq * cos(theta)
-inline void IPARK_run(IPARK *ipark)
+// Alpha = D * cos(theta) - Q * sin(theta)
+// Beta  = D * sin(theta) + Q * cos(theta)
+inline void IPARK_run(const DQ *dq, const SIN_COS *sc, ALPHA_BETA *ab)
 {
-    ipark->Alpha = (ipark->Vdref * ipark->Cos) - (ipark->Vqref * ipark->Sin);
-    ipark->Beta  = (ipark->Vdref * ipark->Sin) + (ipark->Vqref * ipark->Cos);
+    ab->Alpha = (dq->D * sc->Cos) - (dq->Q * sc->Sin);
+    ab->Beta  = (dq->D * sc->Sin) + (dq->Q * sc->Cos);
 }
 
 #endif

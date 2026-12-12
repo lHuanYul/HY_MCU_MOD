@@ -47,8 +47,8 @@ Result fdcan_pkt_ist_read(FdcanParametar *fdcan, FdcanPkt *pkt)
                 }
                 case (uint8_t)0xF0:
                 {
-                    motor->foc.rotor_exp_rad =
-                        var_wrap_P(motor->foc.rotor_exp_rad + PI_DIV(6), PI_MUL(2));
+                    motor->foc.d_rad =
+                        var_wrap_P(motor->foc.d_rad + PI_DIV(6), PI_MUL(2));
                     return RESULT_OK(fdcan);
                 }
                 case CMD_WHEEL_B0_FDCAN:

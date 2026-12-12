@@ -2,6 +2,7 @@
 #ifdef HY_MOD_STM32_MOTOR
 
 #include "HY_MOD/main/variable_cal.h"
+#include "HY_MOD/motor/math/cordic_ll.h"
 
 static const float32_t Table_sin[316] = {
     0,           //	0
@@ -1868,6 +1869,8 @@ static inline float32_t TableSearch_atan2(float32_t y, float32_t x)
     }
 }
 
+/* ---------- 舊版: HAL CORDIC (每次呼叫有 HAL 狀態檢查 / 上鎖, 開銷遠大於運算本身) ---------- */
+#if 0
 static CORDIC_ConfigTypeDef cordic_cfg_sin_cos = {
     .Function   = CORDIC_FUNCTION_SINE,
     .Precision  = CORDIC_PRECISION_7CYCLES,
@@ -1925,6 +1928,24 @@ Result trigo_atan(float32_t x, float32_t y, float32_t *theta)
     float32_t angle = (float32_t)out * VAR_ONE_DIV(2147483648.0f) * PI; // [-π, π)
     if (angle < 0) angle += PI_MUL(2);
     *theta = angle;
+    return RESULT_OK(NULL);
+}
+#endif
+
+/* ---------- 直接操作 CORDIC 暫存器 (見 cordic_ll.h) ---------- */
+Result trigo_sin_cosf(float32_t theta, float32_t *sin, float32_t *cos)
+{
+    cordic_ll_sin_cos(theta, sin, cos);
+    return RESULT_OK(NULL);
+}
+
+/**
+ * @brief atan2(y, x), 結果 [0, 2π)
+ * @retval RESULT_ERROR_DIV_0: x = y = 0 (*theta 不變)
+ */
+Result trigo_atan(float32_t x, float32_t y, float32_t *theta)
+{
+    if (!cordic_ll_atan2(x, y, theta)) return RESULT_ERROR(RESULT_ERROR_DIV_0);
     return RESULT_OK(NULL);
 }
 

@@ -50,7 +50,7 @@ FOC 運轉時，Hall A 和 U 相電壓不同相，而且波形在 Hall 邊緣有
 
 1. 進入 `MOTOR_CTRL_FOC_ROT_AUTO`：以 Vd 讓定子磁場慢速旋轉，拖著轉子走。
    - `ref_rpm` 的**正負號決定方向**，絕對值決定 Vd 大小。
-2. Hall 中斷 `hall_bound_record()` 會把當下的 `rotor_exp_rad` 記到：
+2. Hall 中斷 `hall_bound_record()` 會把當下的 `d_rad`（原 `rotor_exp_rad`）記到：
    - `motor->history.hall_bound[dir][k]`
    - `motor->history.hall_bound_cnt[dir][k]`
    - `dir`：0 = 正轉（pos 遞增），1 = 反轉（pos 遞減）

@@ -38,12 +38,13 @@ static void motor_init_system(MotorParam *motor)
         (float32_t)*const_h->Hall_tim_clk;
     motor->system.pwm_it_f =
         motor->system.pwm_cnt_f / (const_h->PWM_htimx->Init.Period * 2);
+    motor->system.pwm_it_t = VAR_ONE_DIV(motor->system.pwm_it_f);
 
     motor->system.omega_fbk = // 單次霍爾
         (motor->system.hall_freq * PI_MUL(2)) /
         (6.0f * ((float32_t)const_h->model->pole / 2.0f) * const_h->model->gear); // 運算時再/total時間
     motor->system.foc_it_angle_itpl = // 單次霍爾
-        motor->system.pwm_cnt_t * (float32_t)(const_h->PWM_htimx->Init.Period * 2.0f)
+        motor->system.pwm_it_t
         * PI_DIV(3) / motor->system.hall_period;
 
     motor->deg.pi_omega.Kp = const_h->model->deg_spd_Kp;
@@ -51,6 +52,7 @@ static void motor_init_system(MotorParam *motor)
     motor->deg.pi_omega.max = 1.0f;
     motor->deg.pi_omega.min = 0.0f;
     motor_foc_pi_init(motor);
+    motor_foc_bemf_init(motor); // 需在 motor_foc_pi_init() (V_base) 之後
 }
 
 /**
