@@ -22,7 +22,7 @@
  * 
  * @param motor 馬達控制參數結構體指標
  */
-void motor_stop_cb(MotorParameter *motor);
+void motor_stop_cb(MotorParam *motor);
 
 #define MOTOR_HAL_TIM_IC_CaptureCB_CALL(motor, htim) \
     do { \
@@ -46,11 +46,11 @@ void motor_stop_cb(MotorParameter *motor);
  * 
  * @param motor 馬達控制參數結構體指標
  */
-void motor_hall_timer_cb(MotorParameter *motor);
+void motor_hall_timer_cb(MotorParam *motor);
 
 #define MOTOR_HAL_ADCEx_InjectedConvCpltCB_CALL(motor, hadc) \
     do { \
-        if (INSTANCE_CHK((hadc), (motor).adc_h.u_cur.adc.basic.const_h.hadcx)) \
+        if (INSTANCE_CHK((hadc), (motor).adc.u_cur.adc.basic.const_h.hadcx)) \
         { \
             motor_pwm_cb(&(motor)); \
         } \
@@ -68,6 +68,6 @@ void motor_hall_timer_cb(MotorParameter *motor);
  * 
  * @param motor 馬達控制參數結構體指標
  */
-void motor_pwm_cb(MotorParameter *motor);
+void motor_pwm_cb(MotorParam *motor);
 
 #endif

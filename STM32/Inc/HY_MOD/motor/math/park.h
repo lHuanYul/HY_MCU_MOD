@@ -5,32 +5,15 @@
 #include "HY_MOD/main/fn_state.h"
 #include "HY_MOD/main/typedef.h"
 
-typedef struct PARK {
-    float32_t Alpha;    // Input: stationary d-axis stator variable 
-    float32_t Beta;     // Input: stationary q-axis stator variable 
-    float32_t Angle;    // Input: rotating angle (pu) 
-    float32_t Ds;       // Output: rotating d-axis stator variable 
-    float32_t Qs;       // Output: rotating q-axis stator variable
-    float32_t Sin;
-    float32_t Cos;
-} PARK;
+// 旋轉 dq 座標量
+typedef struct DQ {
+    float32_t D;
+    float32_t Q;
+} DQ;
 
-void PARK_run(PARK *park);
-
-typedef struct IPARK {
-    float32_t Alpha;    // Output: stationary d-axis stator variable
-    float32_t Beta;     // Output: stationary q-axis stator variable
-    float32_t Angle;    // Input: rotating angle (pu)
-    float32_t Vdref;    // Input: rotating d-axis stator variable
-    float32_t Vdref_min;
-    float32_t Vdref_max;
-    float32_t Vqref;    // Input: rotating q-axis stator variable
-    float32_t Vqref_min;
-    float32_t Vqref_max;
-    float32_t Sin;     // Input: Sine term
-    float32_t Cos;   // Input: Cosine term
-} IPARK;
-
-void IPARK_run(IPARK *ipark);
+// αβ -> dq
+void PARK_run(const ALPHA_BETA *ab, const SIN_COS *sc, DQ *dq);
+// dq -> αβ
+void IPARK_run(const DQ *dq, const SIN_COS *sc, ALPHA_BETA *ab);
 
 #endif

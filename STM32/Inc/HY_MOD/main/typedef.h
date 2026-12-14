@@ -23,6 +23,20 @@ typedef int8_t FncState;
 #define FNC_DISABLE 0
 #define FNC_ENABLE  1
 
+// 靜止 αβ 座標量 (Clarke 輸出 / 反 Park 輸出 / SVPWM 輸入)
+typedef struct ALPHA_BETA
+{
+    float32_t Alpha;
+    float32_t Beta;
+} ALPHA_BETA;
+
+// 角度的 sin / cos (Park 與反 Park 共用)
+typedef struct SIN_COS
+{
+    float32_t Sin;
+    float32_t Cos;
+} SIN_COS;
+
 #ifdef STM32_DEVICE
 typedef struct GPIOData
 {

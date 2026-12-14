@@ -33,6 +33,7 @@ MotorParameter
 │   ├── hall_f (float32_t) // 霍爾計時器的實際計數頻率
 │   ├── hall_T (float32_t) // 霍爾計時器每個計數週期的時間 (秒/計數)
 │   ├── pwm_it_f (float32_t) // PWM 中斷頻率
+│   ├── pwm_it_t (float32_t) // PWM 中斷週期 = 1 / pwm_it_f (FOC 控制週期 dt)
 │   ├── omega_fbk (float32_t) // 霍爾間隔 → 輸出軸轉速 (omega) 轉換常數
 │   └── foc_it_angle_itpl (float32_t) // PWM 週期 → 電角度內插轉換常數
 ├── init_cnt (uint32_t) // 初始化計數器
@@ -49,7 +50,7 @@ MotorParameter
 │   ├── fbk_omega (float32_t) // 回授角速度 (rad/s)
 │   └── save_stop_omega (float32_t) // 安全停轉角速度阈值
 ├── tim_tick (uint32_t) // 計時中斷計數
-├── adc_h (MotorADC) // 電流 ADC 數據
+├── adc (MotorADC) // 電流 ADC 數據
 │   ├── adc_u / adc_v / adc_w (AdcCurrentParameter*) // 各相 ADC 配置結構體指標
 │   ├── adc_uvw[3] (AdcCurrentParameter*)
 │   ├── u / v / w (float32_t) // 各相電流標么值 (Per-Unit)
@@ -65,30 +66,43 @@ MotorParameter
 │   ├── virtual (volatile uint8_t) // 虛擬霍爾相位 (用於自動旋轉測試)
 │   └── stop_tick (uint32_t) // 停轉判定計時器
 ├── sless_h (MotorSLessParam) // 無感測器控制參數 (保留擴充用)
-├── deg_h (MotorDEGParameter) // 120度方波控制參數
+├── deg (MotorDEGParameter) // 120度方波控制參數
 │   ├── reverse (bool) // 反轉標記
 │   ├── duty_val (float32_t) // DEG 模式總占空比值
 │   ├── duty_h (MotorPhaseDuty) // DEG 模式三相個別占空比
 │   │   └── u / v / w / uvw[3] (float32_t)
 │   ├── pi_omega (PI_CTRL) // 速度環 PI 控制器
 │   └── pi_current (PI_CTRL) // 電流環 PI 控制器
-├── foc_h (MotorFOCParameter) // FOC 核心控制參數
+├── foc (MotorFOCParameter) // FOC 核心控制參數
 │   ├── init_cnt (uint32_t) // FOC 初始化計數
-│   ├── clarke_h (CLARKE) // Clarke 轉換結構體
-│   ├── hall_rad (float32_t) // 目前霍爾位置對應的弧度
-│   ├── rotor_rad (float32_t) // 轉子實際電角度弧度
+│   ├── rotor_rad (float32_t) // 霍爾磁區角 pos·60°
 │   ├── rad_itpl (volatile float32_t) // FOC 角度內插增量 (Angle Interpolation)
 │   ├── rad_acc (float32_t) // 內插角度累積值 (過下一個霍爾中斷後重置)
-│   ├── park_h (PARK) // Park 轉換結構體
+│   ├── d_rad (float32_t) // 轉子 d 軸電角 [0, 2π) (原 rotor_exp_rad)
+│   ├── q_rad (float32_t) // [監測] 轉子 q 軸電角 = d_rad + π/2
+│   ├── dq_sc (SIN_COS) // sin/cos(d_rad), Park 與反 Park 共用
+│   ├── clarke_h (CLARKE) // iabc -> iαβ (.Alpha/.Beta 或整包 .ab)
+│   ├── i_dq (DQ) // Park 輸出 Id / Iq (pu)
 │   ├── pi_omega (PI_CTRL) // FOC 速度環 PI 控制器
 │   ├── pi_Id_h (PI_CTRL) // D 軸電流 PI 控制器
 │   ├── pi_Iq_h (PI_CTRL) // Q 軸電流 PI 控制器
-│   ├── magn_rad (float32_t) // 逆變器磁場電角度位置
-│   ├── ipark_h (IPARK) // 反 Park 轉換結構體
-│   ├── svgendq_h (SVGENDQ) // SVPWM 核心運算結構體
-│   ├── Vref_s (float32_t) // 電壓向量基準值 (SQRT3 * Vref / Vbus)
-│   └── duty_h (MotorPhaseDuty) // FOC 最終輸出的三相占空比
-│       └── u / v / w / uvw[3] (float32_t)
+│   ├── v_dq (DQ) // 電壓命令 Vd / Vq (pu, 基準 Vbus/√3)
+│   ├── v_ab (ALPHA_BETA) // 反 Park 輸出 Vα / Vβ (pu), 下一週期 BEMF 亦使用
+│   ├── Vref_s (float32_t) // [監測] |Vαβ| (pu, 過調變縮放前)
+│   ├── sector (uint8_t) // [監測] SVPWM 扇區 1~6 (0: 零向量)
+│   ├── final_duty (MotorPhaseDuty) // FOC 最終輸出的三相占空比
+│   │   └── u / v / w / uvw[3] (float32_t)
+│   └── bemf (MotorBemfParam) // 反電動勢估測 (αβ 電壓模型 e = v - R*i - L*di/dt), 常數見 system.Z_base / bemf_*
+│       ├── lpf_wc (float32_t) // [設定] LPF 截止角頻率 (rad/s), <= 0 不濾波
+│       ├── alpha / beta (float32_t) // 濾波後 αβ 反電動勢 (pu)
+│       ├── i_alpha_prev / i_beta_prev (float32_t) // 上一週期 αβ 電流 (pu, 差分用)
+│       ├── alpha_raw / beta_raw (float32_t) // [監測] 濾波前 αβ 反電動勢 (pu)
+│       ├── mag (float32_t) // [監測] |e| (pu)
+│       ├── omega_e (float32_t) // [監測] 電角速度 (rad/s, 霍爾換算)
+│       ├── phase_comp (float32_t) // [監測] LPF 相位補償 (rad)
+│       ├── rad (float32_t) // [監測] 估算轉子電角度 [0, 2π)
+│       ├── rad_err (float32_t) // [監測] rad - d_rad [-π, π)
+│       └── inited (uint8_t) // 0: 下次只記錄電流 (避免 di/dt 突波)
 ├── duty_load (MotorPhaseDuty) // 最終載入定時器暫存器的 PWM 占空比數據
 │   └── u / v / w / uvw[3] (float32_t)
 └── history (MotorHistoryArray) // 歷史數據記錄 (debugger 觀察用)
