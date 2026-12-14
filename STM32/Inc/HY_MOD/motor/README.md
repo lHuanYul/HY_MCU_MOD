@@ -43,7 +43,7 @@ MotorParameter
 ├── rotate_h (MotorRotParam) // 馬達旋轉模式 (滑行與煞車等)
 │   ├── ref_ori (MotorRot)
 │   └── ref_fix (MotorRot)
-├── speed_h (MotorSpdParame) // 轉速參數 (從座往轉子 順時針為負)
+├── speed_h (MotorSpdParame) // 轉速參數 (轉向: 從馬達尾端看向出軸, 逆時針 CCW 為正 = 由出軸端看順時針)
 │   ├── ref_rpm (float32_t) // 目的轉速 (RPM)
 │   ├── ref_omega (float32_t) // 目的角速度 (rad/s)
 │   ├── fbk_rpm (float32_t) // 回授轉速 (RPM)

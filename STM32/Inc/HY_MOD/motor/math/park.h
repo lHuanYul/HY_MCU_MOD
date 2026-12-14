@@ -6,9 +6,13 @@
 #include "HY_MOD/main/typedef.h"
 
 // 旋轉 dq 座標量
-typedef struct DQ {
-    float32_t D;
-    float32_t Q;
+// arr[0] = D, arr[1] = Q (同一塊記憶體)
+typedef union DQ {
+    struct {
+        float32_t D;
+        float32_t Q;
+    };
+    float32_t arr[2];
 } DQ;
 
 // αβ -> dq

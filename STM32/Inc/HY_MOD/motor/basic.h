@@ -488,7 +488,7 @@ typedef struct MotorParam
     MotorADCParam       adc;
     // 轉子 (含無感測 zcp)
     MotorRotorParam     rotor;
-    // 從座往轉子 順時針為負
+    // 轉速 (轉向: 從馬達尾端看向出軸, 逆時針 CCW 為正 = 由出軸端看順時針)
     MotorSpeedParam     speed;
     // 120度控制
     MotorDEGParam       deg;

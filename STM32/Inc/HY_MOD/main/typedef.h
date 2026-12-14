@@ -24,17 +24,27 @@ typedef int8_t FncState;
 #define FNC_ENABLE  1
 
 // 靜止 αβ 座標量 (Clarke 輸出 / 反 Park 輸出 / SVPWM 輸入)
-typedef struct ALPHA_BETA
+// arr[0] = Alpha, arr[1] = Beta (同一塊記憶體)
+typedef union ALPHA_BETA
 {
-    float32_t Alpha;
-    float32_t Beta;
+    struct
+    {
+        float32_t Alpha;
+        float32_t Beta;
+    };
+    float32_t arr[2];
 } ALPHA_BETA;
 
 // 角度的 sin / cos (Park 與反 Park 共用)
-typedef struct SIN_COS
+// arr[0] = Sin, arr[1] = Cos (同一塊記憶體)
+typedef union SIN_COS
 {
-    float32_t Sin;
-    float32_t Cos;
+    struct
+    {
+        float32_t Sin;
+        float32_t Cos;
+    };
+    float32_t arr[2];
 } SIN_COS;
 
 #ifdef STM32_DEVICE

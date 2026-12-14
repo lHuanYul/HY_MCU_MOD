@@ -3,30 +3,6 @@
 
 #include "HY_MOD/motor/main.h"
 
-// #define _HIGH_   1
-// #define _NONE_   0
-// #define _LOW__  -1
-// static const int8_t seq_map_120[][3] = {
-//     // 註解從頭順序是ccw 標準化角度-霍爾
-//     { _HIGH_, _NONE_, _LOW__ }, // 0-4
-//     { _NONE_, _HIGH_, _LOW__ }, // 1-6
-//     { _LOW__, _HIGH_, _NONE_ }, // 2-2
-//     { _LOW__, _NONE_, _HIGH_ }, // 3-3
-//     { _NONE_, _LOW__, _HIGH_ }, // 4-1
-//     { _HIGH_, _LOW__, _NONE_ }, // 5-5
-//     { _HIGH_, _HIGH_, _HIGH_ }, // 6
-//     { _LOW__, _LOW__, _LOW__ }, // 7
-//     { _NONE_, _NONE_, _NONE_ }, // 8
-// };
-// static const int8_t zcp_map_120[][3] = {
-//     { _NONE_, _HIGH_, _NONE_ },
-//     { _LOW__, _NONE_, _NONE_ },
-//     { _NONE_, _NONE_, _HIGH_ },
-//     { _NONE_, _LOW__, _NONE_ },
-//     { _HIGH_, _NONE_, _NONE_ },
-//     { _NONE_, _NONE_, _LOW__ },
-// };
-
 static const StepDriveLUT STEP_DRIVE_TABLE[] = {
     // Step 0 (4): U=HIGH, V=NONE (Rising), W=LOW
     [0] = {
