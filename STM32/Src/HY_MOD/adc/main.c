@@ -106,7 +106,8 @@ inline void adcm_offset_set(AdcModelParam *adcm)
 
 void adcm_update(AdcModelParam *adcm)
 {
-    adcm->value = (float32_t)((int32_t)adcm->basic.value - adcm->offset) * adcm->scale + adcm->shift;
+    adcm->value = (float32_t)((int32_t)adcm->basic.value - adcm->offset) * 
+        adcm->scale + adcm->shift;
     VAR_MAX_MIN_UPD(adcm->max, adcm->min, adcm->value);
 }
 

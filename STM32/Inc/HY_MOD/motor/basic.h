@@ -2,6 +2,8 @@
 #include "main/config.h"
 #ifdef HY_MOD_STM32_MOTOR
 
+#include "HY_MOD/motor/default_config.h"
+
 #include "HY_MOD/main/fn_state.h"
 #include "HY_MOD/main/variable_cal.h"
 #include "HY_MOD/motor/math/pid.h"
@@ -126,8 +128,6 @@ typedef struct MotorSystemParam
     // = 1 / pwm_it_f = pwm_cnt_t * ARR * 2
     float32_t           pwm_it_t;
     //
-    volatile uint32_t   *Hall_Addr_IT;
-    //
     volatile uint32_t   *Hall_Addr_CCR;
     // 霍爾計時器的實際計數頻率
     // = HALL_timer_clock / (PSC + 1)
@@ -138,10 +138,9 @@ typedef struct MotorSystemParam
     // 霍爾間隔 → 輸出軸轉速(omega) 轉換常數
     // OMEGA = [SPD_tim_f * 2 * pi / 60] / [6 × (POLE/2) × GEAR × htim_cnt]
     float32_t           omega_fbk;
-    // PWM 週期 → 電角度內插轉換常數
-    // Δθ_elec(rad) = [ (TIM_tim_t * ARR) / ELE_tim_t ] × (π/3) / htim_cnt
-    float32_t           foc_it_angle_itpl;
-    /* ---- 以下由 motor_foc_bemf_init() 計算 (需在 motor_foc_pi_init() 之後) ---- */
+    // 轉速回授一階 IIR 時間常數 (s) = 1 / (2π·MOTOR_SPD_IIR_FC), <= 0 不濾波
+    float32_t           spd_iir_tau;
+    /* ---- 以下由 motor_foc_init() 計算 ---- */
     // 阻抗基準 (ohm) = V_base / I_base
     float32_t           Z_base;
     // 輸出軸角速度 → 電角速度 = gear * pole / 2
@@ -160,38 +159,69 @@ typedef enum MotorCtrlMode
     MOTOR_CTRL_UNINIT,
     // 初始化中
     MOTOR_CTRL_INIT,
+    /**
+     * 各模式標註:
+     *   [ADC] 電流 ADC 的使用: 使用 = 參與控制 / 監測 = 只計算不影響輸出 / 忽略 = 不讀取
+     *   [位置] 轉子位置來源: 感測 = 依 MotorSensorMode (Hall 腳或 SIM 模擬) / 忽略 = 不使用位置
+     * 轉子位置一律由 MotorSensorMode 提供, 控制模式不自行推進角度 (120_I_F_SAME 除外);
+     * 切換控制模式不會自動切換感測模式, 「建議」為建議搭配的 MotorSensorMode
+     */
     // 上臂輸出測試 ( PWM = 1.0 )
+    // [ADC 忽略] [位置 忽略]
     MOTOR_CTRL_TEST_HIGH,
     // 下臂輸出測試
+    // [ADC 忽略] [位置 忽略]
     MOTOR_CTRL_TEST_LOW,
     // 上臂輸出測試 ( PWM = 0.3 )
+    // [ADC 忽略] [位置 忽略]
     MOTOR_CTRL_TEST_WAVE,
     // 120度輸出 I-F 強拖固定
+    // [ADC 忽略] [位置 感測]
+    // 需確認: 仍由本模式每 ROTATE_I_F_SAME_T 自行步進模擬轉子 (建議 SIM_MANUAL, 勿搭配 SIM_AUTO)
     MOTOR_CTRL_120_I_F_SAME,
     // 120度輸出 I-F 強拖加速
+    // [ADC 忽略] [位置 感測] 建議 SIM_AUTO
     MOTOR_CTRL_120_I_F_ACCE,
     // 120度輸出 全閉環控制
+    // [ADC 忽略] [位置 感測]
     MOTOR_CTRL_120_NORMAL,
     // 120度輸出 DUTY開環控制
+    // [ADC 忽略] [位置 感測]
     MOTOR_CTRL_120_DUTY,
     // 120度輸出 旋轉方向轉換
+    // [ADC 忽略] [位置 感測]
     MOTOR_CTRL_120_DIREC_SW,
-    // FOC輸出 模擬測試模式 ( 固定角度0度, 忽略除零錯誤 )
-    // 轉子位置開環控制 ( 無ADC回授 )
+    // FOC輸出 霍爾邊界校正 ( 同 ROT_AUTO 以 Vd 開環拖動轉子, 並輪詢實際 Hall 記錄霍爾邊界 )
+    // [ADC 監測] [位置 感測] 須 SIM_AUTO (流程見 HY_MOD/motor/_data_set.md)
+    MOTOR_CTRL_FOC_HALL_TEST,
+    // FOC 模擬測試 ( 不輸出: 照常計算 foc.final_duty 供觀察, 實際 PWM 固定 0.5 )
+    // ( Vd = 0, Vq = ±MOTOR_FOC_VDQ_VOLTAGE, 不跑電流 / 速度環 )
+    // [ADC 忽略] [位置 感測] 建議 SIM_AUTO / SIM_MANUAL
+    // Hall 無效 (未接) 時角度視為 0 度, 不中止運算
     MOTOR_CTRL_FOC_SIM,
-    // FOC輸出 I-F 強拖加速
+    // FOC輸出 啟動流程 (僅作為 ref_user):
+    // 系統先以 MOTOR_CTRL_FOC_I_F_ACCE 加速 MOTOR_FOC_INIT_TICKS 週期, 完成後切入 MOTOR_CTRL_FOC_NORMAL
+    MOTOR_CTRL_FOC_INIT,
+    // FOC輸出 I-F 強拖加速 ( FOC 運算, 120 度輸出 )
+    // [ADC 監測] [位置 感測]
     MOTOR_CTRL_FOC_I_F_ACCE,
     // FOC輸出 全閉環控制
+    // [ADC 使用] [位置 感測]
     MOTOR_CTRL_FOC_NORMAL,
-    // FOC輸出 轉子定位
+    // FOC輸出 轉子定位 ( 固定 0 度, Vd 開環 )
+    // [ADC 監測] [位置 忽略]
     MOTOR_CTRL_FOC_POS,
-    // FOC輸出 轉子位置開環控制 ( 外部指令增加角度 )
+    // FOC輸出 轉子位置開環 ( Vd 開環 )
+    // [ADC 監測] [位置 感測] 建議 SIM_MANUAL
     MOTOR_CTRL_FOC_ROT_CMD,
-    // FOC輸出 轉子位置開環控制 ( 內部自動加角度 )
+    // FOC輸出 轉子位置開環 ( Vd 開環, 依感測模式的角度旋轉 )
+    // [ADC 監測] [位置 感測] 建議 SIM_AUTO
     MOTOR_CTRL_FOC_ROT_AUTO,
-    // FOC輸出 VD&VQ開環控制 ( Vd=0, 角度自動遞增 )
+    // FOC輸出 VD&VQ開環控制 ( Vd = 0, Vq 開環 )
+    // [ADC 監測] [位置 感測] 建議 SIM_AUTO
     MOTOR_CTRL_FOC_OL_VDQ,
     // FOC輸出 速度開環 / Iq電流閉環控制 ( 轉矩模式 )
+    // [ADC 使用] [位置 感測]
     MOTOR_CTRL_FOC_OL_IQ,
 } MotorCtrlMode;
 
@@ -205,11 +235,17 @@ typedef struct MotorCtrlParam
 
 typedef enum MotorRotateMode
 {
+
     MOTOR_ROTATE_UNINIT,
+
     MOTOR_ROTATE_COAST,
+
     MOTOR_ROTATE_BREAK,
+
     MOTOR_ROTATE_NORMAL,
+
     MOTOR_ROTATE_LOCK,
+
     MOTOR_ROTATE_LOCK_FIN,
 } MotorRotateMode;
 
@@ -219,6 +255,35 @@ typedef struct MotorRotateParam
     MotorRotateMode ref_user;
     MotorRotateMode ref_sys;
 } MotorRotateParam;
+
+typedef enum MotorSensorMode
+{
+    /**
+     * SIM / LESS 模式共通: 關閉霍爾計時器的捕獲 / 觸發中斷, 每次換相由程式直接執行一次霍爾事件
+     * (讀計時器 CNT 作為換相間隔後歸零 → 更新 curr 與轉速回授); 計時器溢位中斷 (停轉保護) 保留
+     * SIM 模式的 Hall 腳只輪詢用於記錄霍爾邊界
+     */
+    MOTOR_SENSOR_UNINIT,
+    // 模擬: 依 speed.ref_rpm (RPM) 自動旋轉, 每 60 度推進一次轉子扇區 (rotor.curr)
+    // FOC 角度 = curr * 60度 + sim_rad (連續, 不經霍爾補償 / 插值)
+    // 轉速回授由模擬轉子每 tick 的角度變化直接計算 (不經換相間隔估測)
+    MOTOR_SENSOR_SIM_AUTO,
+    // 模擬: 僅由 motor_rotor_sim_step() 手動推進轉子扇區 (每次 ±60 度)
+    // 轉速由兩次推進的間隔計算
+    MOTOR_SENSOR_SIM_MANUAL,
+    // 模擬霍爾: 模擬轉子同 SIM_AUTO 依 ref_rpm 旋轉, 但只對外提供 60 度扇區 (如同實際霍爾)
+    // 轉速由換相間隔估測, FOC 角度 = 扇區 + 插值 (不加 hall_angle_comp)
+    // 用於測試補霍爾解析度 (插值) 功能, 誤差見 foc.rad_itpl_err
+    MOTOR_SENSOR_SIM_AUTO_HALL,
+    // Hall EXTI (霍爾邊緣觸發計時器中斷)
+    MOTOR_SENSOR_HALL_EXTI,
+    // Hall 於 PWM 週期取樣
+    MOTOR_SENSOR_HALL_PWM_T,
+    // 無感測: 反電動勢過零點 (讀電壓 ADC)
+    MOTOR_SENSOR_LESS_VOLTAGE,
+    // 無感測: 電流 (未實作)
+    MOTOR_SENSOR_LESS_CURRENT,
+} MotorSensorMode;
 
 typedef struct MotorADCData
 {
@@ -232,6 +297,69 @@ typedef struct MotorADCData
     // IIR 濾波後標么值: pu += alpha * (pu_raw - pu)
     float32_t       pu;
 } MotorADCData;
+
+// 無感測 (電壓過零點) 換相
+#define ZCP_CONFIRM_TIMES       2       // 連續確認 2 次
+typedef struct MotorVZcpParam
+{
+    uint32_t    zcp_cnt;            // 連續確認計數
+    uint32_t    zcp_detected;       // 過零點偵測完成標記
+    uint32_t    delay_30deg_cnt;    // 30度換相延遲倒數
+} MotorVZcpParam;
+
+// Hall Parameter
+#define MOTOR_HALL_OF 7
+typedef struct MotorRotorParam
+{
+    // 位置取得模式
+    volatile MotorSensorMode        mode;
+    // 下一個換相間隔不完整 (停轉溢位 / 切換模式後), 只確認方向, 不納入轉速回授
+    volatile uint8_t                spd_skip;
+    // 目前轉子位置(標么整數); SIM 模式下即模擬轉子的位置 (由 motor_rotor_sim_step 推進)
+    volatile uint32_t   curr;
+    // 上次轉子位置(標么整數)
+    volatile uint32_t   prev;
+    // SIM_AUTO 模擬轉子於目前扇區 (curr) 內的電角度 [0, π/3)
+    float32_t           sim_rad;
+    // 錯誤跳變次數
+    uint32_t            wrong;
+    // 正確跳變累計
+    uint32_t            right;
+    // I-F 強拖跳變週期 (僅 MOTOR_CTRL_120_I_F_SAME)
+    uint32_t            I_F_trigger_T;
+    // Hall timer AutoReload
+    uint32_t            tim_ar;
+    // 停轉時間
+    uint32_t            ticks_stop;
+    // 自上次換相經過的 PWM tick 數 (消磁遮蔽 / ZCP 30度延遲用)
+    uint32_t            ticks_since_comm;
+    // 無感測 (電壓過零點) 換相 (MOTOR_SENSOR_LESS_VOLTAGE)
+    MotorVZcpParam      zcp;
+} MotorRotorParam;
+
+// SPD Parameter
+typedef struct MotorSpeedParam
+{
+    /**
+     * @brief 目的轉速 (RPM)，由 motor_set_speed() 設定
+     *
+     * 下列特殊 MotorCtrlMode 中不作為轉速，而是借用為開環給定值 (pu)：
+     * @brief - MOTOR_CTRL_120_I_F_SAME / MOTOR_CTRL_120_DUTY
+     *     → deg.load_duty_val = clamp(|ref_rpm|, 0, 1)         (PWM duty)
+     * @brief - MOTOR_CTRL_FOC_OL_IQ
+     *     → pi_Iq_h.reference = clamp(ref_rpm, 0, 1)           (Iq 電流命令, 例 0.4f)
+     *
+     * 注意：上述模式下 ref_omega 仍會被換算 (ref_rpm * RPM_TO_OMEGA)，但不具物理意義
+     *
+     * FOC 開環電壓模式 (POS / ROT_CMD / ROT_AUTO / HALL_TEST / OL_VDQ / SIM) 的電壓固定為 MOTOR_FOC_VDQ_VOLTAGE,
+     * ref_rpm 為實際轉速 (搭配 MOTOR_SENSOR_SIM_AUTO 時即模擬轉速), 其正負決定方向
+     */
+    float32_t       ref_rpm;
+    float32_t       ref_omega;
+    float32_t       fbk_rpm;
+    float32_t       fbk_omega;
+    const float32_t save_stop_omega;
+} MotorSpeedParam;
 
 #define MOTOR_ADCS_CNT      6
 #define MOTOR_ADCS_CNT_DIV2 (MOTOR_ADCS_CNT / 2)
@@ -251,97 +379,6 @@ typedef struct MotorADCParam
     float32_t   avg_v;
 } MotorADCParam;
 
-typedef enum MotorSensorMode
-{
-    MOTOR_SENSOR_UNINIT,
-
-    MOTOR_SENSOR_SIMULATE,
-    // Hall EXTI
-    MOTOR_SENSOR_HALL_EXTI,
-    // PWM Period trigger
-    MOTOR_SENSOR_HALL_PWM_T,
-
-    MOTOR_SENSOR_LESS_VOLTAGE,
-    
-    MOTOR_SENSOR_LESS_CURRENT,
-} MotorSensorMode;
-
-typedef struct MotorPhaseTimeHistory
-{
-    uint32_t    datas[MOTOR_SPD_CNT];
-    // 總和
-    uint32_t    sum;
-    // 長度
-    uint8_t     len;
-    // 最舊id
-    uint8_t     head;
-} MotorPhaseTimeHistory;
-
-// 無感測 (電壓過零點) 換相
-#define ZCP_CONFIRM_TIMES       2       // 連續確認 2 次
-typedef struct MotorVZcpParam
-{
-    uint32_t    zcp_cnt;            // 連續確認計數
-    uint32_t    zcp_detected;       // 過零點偵測完成標記
-    uint32_t    comm_ticks;         // 當前相步距已走過的 PWM tick 數
-    uint32_t    delay_30deg_cnt;    // 30度換相延遲倒數
-} MotorVZcpParam;
-
-// Hall Parameter
-#define MOTOR_HALL_OF 7
-typedef struct MotorRotorParam
-{
-    // 位置取得模式
-    volatile MotorSensorMode        mode;
-    // 換相時間記錄
-    volatile MotorPhaseTimeHistory  times_history;
-    // 目前轉子位置(標么整數)
-    volatile uint32_t   curr;
-    // 上次轉子位置(標么整數)
-    volatile uint32_t   prev;
-    // 虛擬轉子位置(標么整數) 用於模擬旋轉
-    volatile uint32_t   virtual;
-    // 錯誤跳變次數
-    uint32_t            wrong;
-    // 正確跳變累計
-    uint32_t            right;
-    // I-F 強拖跳變週期
-    uint32_t            I_F_trigger_T;
-    // Hall timer AutoReload
-    uint32_t            tim_ar;
-    // 停轉時間
-    uint32_t            stop_tick;
-    // 無感測 (電壓過零點) 換相 (MOTOR_SENSOR_LESS_VOLTAGE)
-    MotorVZcpParam      zcp;
-} MotorRotorParam;
-
-// SPD Parameter
-typedef struct MotorSpeedParam
-{
-    /**
-     * @brief 目的轉速 (RPM)，由 motor_set_speed() 設定
-     *
-     * 下列特殊 MotorCtrlMode 中不作為轉速，而是借用為開環給定值 (pu)：
-     * @brief - MOTOR_CTRL_120_I_F_SAME / MOTOR_CTRL_120_DUTY
-     *     → deg.load_duty_val = clamp(|ref_rpm|, 0, 1)         (PWM duty)
-     * @brief - MOTOR_CTRL_FOC_POS / MOTOR_CTRL_FOC_ROT_CMD
-     *     → v_dq.D = clamp(ref_rpm, -1, 1), v_dq.Q = 0          (d 軸定位電壓, 例 0.2f)
-     * @brief - MOTOR_CTRL_FOC_ROT_AUTO
-     *     → v_dq.D = clamp(|ref_rpm|, 0, 1), v_dq.Q = 0         (d 軸電壓, 正負決定旋轉方向)
-     * @brief - MOTOR_CTRL_FOC_OL_VDQ
-     *     → v_dq.Q = clamp(ref_rpm, -1, 1), v_dq.D = 0          (q 軸開環電壓, 例 0.15f)
-     * @brief - MOTOR_CTRL_FOC_OL_IQ
-     *     → pi_Iq_h.reference = clamp(ref_rpm, 0, 1)           (Iq 電流命令, 例 0.4f)
-     *
-     * 注意：上述模式下 ref_omega 仍會被換算 (ref_rpm * RPM_TO_OMEGA)，但不具物理意義
-     */
-    float32_t       ref_rpm;
-    float32_t       ref_omega;
-    float32_t       fbk_rpm;
-    float32_t       fbk_omega;
-    const float32_t save_stop_omega;
-} MotorSpeedParam;
-
 typedef union MotorPhaseDuty
 {
     struct {
@@ -355,9 +392,11 @@ typedef union MotorPhaseDuty
 // DEG Parameter
 typedef struct MotorDEGParam
 {
+    // 120 度週期計數 (每次 motor_deg_120_load 遞增, 由 motor_set_ctrl_mode 切入 120 度 / FOC_I_F_ACCE 時歸零)
+    uint32_t        ticks_tim;
     // 反轉
     uint32_t        reverse;
-    // 速度環
+    // 速度環 (每 MOTOR_SPD_LOOP_DIV 次 ticks_tim 執行一次)
     PID_CTRL        pi_omega;
     // 電流環
     PID_CTRL        pi_current;
@@ -365,6 +404,8 @@ typedef struct MotorDEGParam
     float32_t       load_duty_val;
     // 當前載入相位 id
     uint32_t        load_phase_id;
+    // MOTOR_ROTATE_LOCK_FIN 鎖定相位 (進入 LOCK_FIN 時鎖存 rotor.curr)
+    uint32_t        lock_phase_id;
     // DEG uvw duty
     MotorPhaseDuty  final_duty;
 } MotorDEGParam;
@@ -400,17 +441,22 @@ typedef struct MotorBemfParam
 // FOC Parameter
 typedef struct MotorFOCParam
 {
-    // FOC 啟動倒數 (>0 時遞減, 歸零時切換至 ctrl.ref_user)
-    // FOC_I_F_ACCE 模式下改作遞增計數
-    uint32_t            start_tick;
+    // FOC 週期計數 (每次 motor_foc_run 遞增, 由 motor_set_ctrl_mode 切入 FOC 時歸零)
+    uint32_t            ticks_tim;
+    // FOC_I_F_ACCE 階段遞增計數 (同 motor->ticks_init 用法, 新進入 FOC_I_F_ACCE 時歸零)
+    // 達 MOTOR_FOC_INIT_TICKS: ref_user 為 FOC_INIT 則切入 FOC_NORMAL, 否則重置 FOC 狀態後重新計數
+    uint32_t            ticks_init;
 
     /* ---- 角度 ---- */
     // 霍爾磁區角 pos * 60° (rad)
     float32_t           rotor_rad;
-    // FOC 應補角度 (Angle Interpolation)
+    // FOC 角度內插: 每 PWM tick 電角度增量 = fbk_omega * 極對數 * 齒輪比 * pwm_it_t
+    // (僅 HALL_EXTI / HALL_PWM_T / SIM_AUTO_HALL, 於 vec_ctrl_park 計算)
     volatile float32_t  rad_itpl;
     // FOC 角度累積插值 rad_acc += rad_itpl; 過一霍爾中斷後重置
     float32_t           rad_acc;
+    // SIM_AUTO_HALL: 插值角度 - 模擬轉子真實角度 (rad, [-π, π)), 驗證插值用
+    float32_t           rad_itpl_err;
     // 轉子 d 軸電角 [0, 2π) (原 rotor_exp_rad), Park / 反 Park 使用
     float32_t           d_rad;
     // 轉子 q 軸電角 [0, 2π) = d_rad + π/2 (監測)
@@ -423,6 +469,7 @@ typedef struct MotorFOCParam
     CLARKE              clarke_h;
     // Park: iαβ -> Id / Iq (pu)
     DQ                  i_dq;
+    // 速度環 (每 MOTOR_SPD_LOOP_DIV 次 ticks_tim 執行一次)
     PID_CTRL            pi_omega;
     PID_CTRL            pi_Id_h;
     PID_CTRL            pi_Iq_h;
@@ -443,6 +490,7 @@ typedef struct MotorFOCParam
     MotorBemfParam      bemf;
 } MotorFOCParam;
 
+
 // Id / Iq 監測: 環形緩衝長度 與 降採樣 (每 N 次 FOC 週期記錄一筆)
 #define MOTOR_IDQ_REC_LEN   128
 #define MOTOR_IDQ_REC_DIV   20
@@ -458,7 +506,7 @@ typedef struct MotorHistoryArray
     volatile float32_t  iq_fbk[MOTOR_IDQ_REC_LEN];
     volatile float32_t  iq_ref[MOTOR_IDQ_REC_LEN];
     /**
-     * ROT_AUTO 霍爾邊界記錄 (d_rad, rad)
+     * HALL_TEST 霍爾邊界記錄 (d_rad, rad)
      * [dir 0:正轉(pos 遞增) 1:反轉(pos 遞減)][邊界 k: pos k <-> pos k+1]
      * 真實邊界 ≈ 正反轉平均 (抵消轉子落後磁場的角度)
      */
@@ -468,6 +516,8 @@ typedef struct MotorHistoryArray
     volatile uint16_t   idq_head;
     volatile uint16_t   idq_div_cnt;
     volatile uint8_t    idq_hold;
+    // 霍爾邊界記錄用: 上次輪詢的實際 Hall 扇區 (MOTOR_HALL_OF 為無效, 僅 FOC_HALL_TEST 更新)
+    volatile uint8_t    hall_bound_last;
 } MotorHistoryArray;
 
 typedef struct MotorParam
@@ -475,21 +525,19 @@ typedef struct MotorParam
     // 系統常數
     MotorSystemParam    system;
     // PWM 中斷計數
-    uint32_t            tim_tick;
+    uint32_t            ticks_tim;
     // PWM 中斷 MOTOR_CTRL_INIT 階段遞增計數
-    uint32_t            init_tick;
-    // PWM 中斷 自上次換相已過計數
-    uint32_t            tim_tick_ch_phase;
+    uint32_t            ticks_init;
     // 馬達控制模式 (120度與foc以及細部)
     MotorCtrlParam      ctrl;
     // 馬達旋轉模式 (滑行與剎車等)
     MotorRotateParam    rotate;
-    // ADC
-    MotorADCParam       adc;
     // 轉子 (含無感測 zcp)
     MotorRotorParam     rotor;
     // 轉速 (轉向: 從馬達尾端看向出軸, 逆時針 CCW 為正 = 由出軸端看順時針)
     MotorSpeedParam     speed;
+    // ADC
+    MotorADCParam       adc;
     // 120度控制
     MotorDEGParam       deg;
     // FOC控制

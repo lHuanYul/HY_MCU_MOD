@@ -3,88 +3,82 @@
 
 #include "HY_MOD/main/variable_cal.h"
 #include "HY_MOD/motor/main.h"
+#include "HY_MOD/motor/rotor.h"
 #include "HY_MOD/motor/math/trigonometric.h"
 #include "main/_main.h"
 
-// SVPWM 實作方式 (兩者輸出 duty 相同, 皆為 T0 = T7 七段式)
-// 1: min–max 零序注入 (無扇區判斷 / 三角函數, Vα=Vβ=0 時輸出 50%)
-// 0: 扇區 + T1/T2 (原寫法)
-#ifndef MOTOR_SVPWM_MINMAX
-#define MOTOR_SVPWM_MINMAX 1
-#endif
-
-inline void motor_foc_pi_init(MotorParam *motor)
-{
-    const MotorModelData *model = motor->system.const_h.model;
-    MotorFOCParam *foc = &motor->foc;
-
-    foc->pi_omega.Kp  = model->foc_spd_Kp;
-    foc->pi_omega.Ki  = model->foc_spd_Ki;
-    foc->pi_omega.max =  1.0f;
-    foc->pi_omega.min = -1.0f;
-
-    const float32_t bw =
-        motor->system.pwm_it_f / MOTOR_I_BW_INDEX * PI_MUL(2);
-    const float32_t Vbase = motor->system.V_bus / SQRT3;
-    motor->system.V_base = Vbase;
-
-    // Id / Iq 電流環共用同一組增益
-    const float32_t cur_Kp = model->ll * bw / Vbase;
-    // 舊版: pwm_cnt_t 為計時器計數週期 (1/170MHz), 非控制週期 → Ki ≈ 2.4e-6, 積分幾乎無作用
-    // const float32_t cur_Ki = 1.0f / model->tau * motor->system.pwm_cnt_t;
-    // PI_run 為串聯式 (I += Ki * Kp * err), Ki = Ts / Ti = pwm_it_t / tau (零點抵消 R/L 極點)
-    // 例: 50us / 2.5ms = 0.02
-    const float32_t cur_Ki = 1.0f / model->tau * motor->system.pwm_it_t;
-    foc->pi_Id_h.Kp  = cur_Kp;
-    foc->pi_Id_h.Ki  = cur_Ki;
-    foc->pi_Id_h.max =  MOTOR_MAX_MODULATION_INDEX;
-    foc->pi_Id_h.min = -MOTOR_MAX_MODULATION_INDEX;
-    foc->pi_Iq_h.Kp  = cur_Kp;
-    foc->pi_Iq_h.Ki  = cur_Ki;
-}
-
 /**
- * @brief 重置 BEMF 估測狀態 (下次執行只記錄電流, 不做微分)
+ * @brief 重置 FOC 動態狀態 (不動常數與增益)
+ *        - 角度內插 rad_itpl / rad_acc
+ *        - 速度環 / Id / Iq 電流環 PI (含積分項)
+ *        - BEMF 估測 (下次執行只記錄電流, 不做微分)
+ * @note  停機保護 (motor_hall_overflow_cb) 與 FOC_I_F_ACCE 切換時呼叫
  */
-static inline void foc_bemf_reset(MotorParam *motor)
+void motor_foc_reset(MotorParam *motor)
 {
-    MotorBemfParam *bemf = &motor->foc.bemf;
+    MotorFOCParam *foc = &motor->foc;
+    foc->rad_itpl = 0.0f;
+    foc->rad_acc  = 0.0f;
+    PID_reset(&foc->pi_omega);
+    PID_reset(&foc->pi_Id_h);
+    PID_reset(&foc->pi_Iq_h);
+
+    MotorBemfParam *bemf = &foc->bemf;
     bemf->alpha  = 0.0f;
     bemf->beta   = 0.0f;
     bemf->inited = 0;
 }
 
 /**
- * @brief 預先計算 BEMF 所需常數 (Z_base, Rs/Ls pu, LPF 係數) 至 MotorSystemParam
- * @note  需在 motor_foc_pi_init() (計算 V_base) 之後呼叫
+ * @brief FOC 初始化: PI 增益 → V_base → BEMF 常數 (依此順序), 最後重置動態狀態
  */
-inline void motor_foc_bemf_init(MotorParam *motor)
+void motor_foc_init(MotorParam *motor)
 {
     MotorSystemParam *sys = &motor->system;
     const MotorModelData *model = sys->const_h.model;
+    MotorFOCParam *foc = &motor->foc;
 
+    /* ---- 速度環 PI ---- */
+    foc->pi_omega.Kp  = model->foc_spd_Kp;
+    foc->pi_omega.Ki  = model->foc_spd_Ki;
+    foc->pi_omega.max =  1.0f;
+    foc->pi_omega.min = -1.0f;
+
+    /* ---- 電流環 PI (Id / Iq 共用同一組增益) ---- */
+    const float32_t bw = sys->pwm_it_f / MOTOR_I_BW_INDEX * PI_MUL(2);
+    sys->V_base = sys->V_bus / SQRT3;
+
+    const float32_t cur_Kp = model->ll * bw / sys->V_base;
+    // 舊版: pwm_cnt_t 為計時器計數週期 (1/170MHz), 非控制週期 → Ki ≈ 2.4e-6, 積分幾乎無作用
+    // const float32_t cur_Ki = 1.0f / model->tau * sys->pwm_cnt_t;
+    // PI_run 為串聯式 (I += Ki * Kp * err), Ki = Ts / Ti = pwm_it_t / tau (零點抵消 R/L 極點)
+    // 例: 50us / 2.5ms = 0.02
+    const float32_t cur_Ki = 1.0f / model->tau * sys->pwm_it_t;
+    foc->pi_Id_h.Kp  = cur_Kp;
+    foc->pi_Id_h.Ki  = cur_Ki;
+    foc->pi_Id_h.max =  MOTOR_MAX_MODULATION_INDEX;
+    foc->pi_Id_h.min = -MOTOR_MAX_MODULATION_INDEX;
+    foc->pi_Iq_h.Kp  = cur_Kp;
+    foc->pi_Iq_h.Ki  = cur_Ki;
+
+    /* ---- BEMF 常數 (需 V_base) ---- */
     sys->Z_base        = sys->V_base * sys->I_base_inv;
     sys->omega_to_elec = model->gear * ((float32_t)model->pole / 2.0f);
     sys->bemf_Rs_pu    = model->rl / sys->Z_base;
     sys->bemf_Ls_dt_pu = model->ll / sys->Z_base / sys->pwm_it_t;
-
     // 與 ADC IIR 相同形式: k = 1 - exp(-wc * dt)
-    const float32_t wc = motor->foc.bemf.lpf_wc;
+    const float32_t wc = foc->bemf.lpf_wc;
     sys->bemf_lpf_k = (wc > 0.0f) ? 1.0f - expf(-wc * sys->pwm_it_t) : 1.0f;
 
-    foc_bemf_reset(motor);
+    motor_foc_reset(motor);
 }
 
-inline void motor_foc_reset(MotorParam *motor)
+void motor_foc_stop_cbi(MotorParam *motor)
 {
-    MotorFOCParam *foc = &motor->foc;
-    foc->rad_itpl       = 0.0f;
-    foc->rad_acc        = 0.0f;
-    foc->pi_Iq_h.out_fix = 0.0f;
-    foc->pi_Id_h.out_fix = 0.0f;
+    motor_foc_reset(motor);
 }
 
-inline void motor_foc_hall_timer_cbi(MotorParam *motor)
+inline void motor_foc_hall_event_cbi(MotorParam *motor)
 {
     motor->foc.rad_acc = 0.0f;
 }
@@ -95,19 +89,21 @@ void motor_foc_load(MotorParam *motor)
     motor_timer_load(motor);
 }
 
-void motor_foc_stop_cbi(MotorParam *motor)
-{
-    MotorFOCParam *foc = &motor->foc;
-    foc->rad_itpl = 0.0f;
-    foc->rad_acc  = 0.0f;
-    PID_reset(&foc->pi_omega);
-    PID_reset(&foc->pi_Id_h);
-    PID_reset(&foc->pi_Iq_h);
-    foc_bemf_reset(motor);
-}
-
+/**
+ * @brief 轉子電角度 (由 MotorSensorMode 提供)
+ *        SIM_AUTO / SIM_MANUAL: curr * 60度 + sim_rad (精確模擬角度)
+ *        其餘: curr * 60度 (霍爾 / 模擬霍爾 / 無感測扇區), 霍爾類於 vec_ctrl_park 再加插值
+ */
 static inline Result vec_ctrl_angle_upd(MotorParam *motor)
 {
+    const MotorSensorMode mode = motor->rotor.mode;
+    if ((mode == MOTOR_SENSOR_SIM_AUTO) || (mode == MOTOR_SENSOR_SIM_MANUAL))
+    {
+        uint32_t v = motor->rotor.curr;
+        if (v > 5) v = 0;
+        motor->foc.rotor_rad = (float32_t)v * PI_DIV(3) + motor->rotor.sim_rad;
+        return RESULT_OK(motor);
+    }
     uint8_t pos = motor->rotor.curr;
     if (pos > 5)
     {
@@ -131,47 +127,71 @@ static inline void vec_ctrl_clarke(MotorParam *motor)
     CLARKE_run_nideal(clarke);
 }
 
-static inline void vec_ctrl_park(MotorParam *motor)
+/**
+ * @brief 補霍爾解析度: 扇區角度 + 角度內插 (僅 HALL_EXTI / HALL_PWM_T / SIM_AUTO_HALL)
+ *        rad_itpl = 每 PWM tick 電角度增量 = fbk_omega * 極對數 * 齒輪比 * pwm_it_t
+ *        rad_acc  += rad_itpl, 限制 ±60 度, 霍爾事件 (motor_foc_hall_event_cbi) 歸零
+ *        正轉進入點為磁區下邊界; 反轉進入點為磁區上邊界, 需再 +60°
+ *        hall_angle_comp 為實際霍爾的正轉補償角; SIM_AUTO_HALL 的模擬霍爾邊界即扇區邊界, 不補償,
+ *        並記錄內插角度與模擬轉子真實角度的誤差 rad_itpl_err
+ * @return 轉子 d 軸電角 [0, 2π)
+ */
+static inline float32_t vec_ctrl_hall_itpl(MotorParam *motor)
 {
     MotorFOCParam *foc = &motor->foc;
+    const MotorSystemParam *sys = &motor->system;
+    const bool sim = (motor->rotor.mode == MOTOR_SENSOR_SIM_AUTO_HALL);
+
+    foc->rad_itpl = motor->speed.fbk_omega * sys->omega_to_elec * sys->pwm_it_t;
     foc->rad_acc += foc->rad_itpl;
     VAR_CLAMPF(foc->rad_acc, -PI_DIV(3), PI_DIV(3));
 
-    float32_t exp_rad = foc->d_rad;
-    switch (motor->ctrl.ref_sys)
+    const float32_t rad = var_wrap_P(
+        foc->rotor_rad + foc->rad_acc +
+        (sim ? 0.0f : sys->const_h.model->hall_angle_comp) +
+        ((foc->rad_itpl < 0.0f) ? PI_DIV(3) : 0.0f),
+        PI_MUL(2)
+    );
+    if (sim)
     {
-        case MOTOR_CTRL_FOC_POS:
+        uint32_t v = motor->rotor.curr;
+        if (v > 5) v = 0;
+        const float32_t real = (float32_t)v * PI_DIV(3) + motor->rotor.sim_rad;
+        foc->rad_itpl_err = var_wrap_PN(rad - real, PI_MUL(2));
+    }
+    return rad;
+}
+
+static inline void vec_ctrl_park(MotorParam *motor)
+{
+    MotorFOCParam *foc = &motor->foc;
+
+    // 轉子位置一律由 MotorSensorMode 提供 (ROT_CMD / ROT_AUTO / HALL_TEST / OL_VDQ 不再自行推進角度)
+    float32_t exp_rad;
+    if (motor->ctrl.ref_sys == MOTOR_CTRL_FOC_POS)
+    {
+        // 轉子定位: 固定 0 度, 忽略位置
+        exp_rad = 0.0f;
+    }
+    else
+    {
+        switch (motor->rotor.mode)
         {
-            exp_rad = 0.0f;
-            break;
-        }
-        case MOTOR_CTRL_FOC_ROT_CMD: break;
-        case MOTOR_CTRL_FOC_ROT_AUTO:
-        {
-            // ref_rpm 正負決定旋轉方向, 大小決定 Vd (見 ipark)
-            const float32_t step = 0.01f * PI;
-            exp_rad = var_wrap_P(
-                exp_rad + ((motor->speed.ref_rpm >= 0.0f) ? step : -step),
-                PI_MUL(2)
-            );
-            break;
-        }
-        case MOTOR_CTRL_FOC_OL_VDQ:
-        {
-            exp_rad = var_wrap_P(exp_rad + (0.001f * PI), PI_MUL(2));
-            break;
-        }
-        default:
-        {
-            // hall_angle_comp 為正轉補償角 (正轉進入點為磁區下邊界)
-            // 反轉時進入點是磁區上邊界, 需再 +60°
-            exp_rad = var_wrap_P(
-                foc->rotor_rad + foc->rad_acc +
-                motor->system.const_h.model->hall_angle_comp +
-                ((foc->rad_itpl < 0.0f) ? PI_DIV(3) : 0.0f),
-                PI_MUL(2)
-            );
-            break;
+            case MOTOR_SENSOR_HALL_EXTI:
+            case MOTOR_SENSOR_HALL_PWM_T:
+            case MOTOR_SENSOR_SIM_AUTO_HALL:
+            {
+                // 霍爾扇區 + 插值補解析度
+                exp_rad = vec_ctrl_hall_itpl(motor);
+                break;
+            }
+            default:
+            {
+                // SIM_AUTO / SIM_MANUAL: 模擬轉子精確角度
+                // LESS: 無感測扇區角度 (不插值)
+                exp_rad = var_wrap_P(foc->rotor_rad, PI_MUL(2));
+                break;
+            }
         }
     }
     foc->d_rad = exp_rad;
@@ -180,6 +200,13 @@ static inline void vec_ctrl_park(MotorParam *motor)
     if (q_rad >= PI_MUL(2)) q_rad -= PI_MUL(2);
     foc->q_rad = q_rad;
     RESULT_CHECK_HANDLE(trigo_sin_cosf(exp_rad, &foc->dq_sc.Sin, &foc->dq_sc.Cos));
+    if (motor->ctrl.ref_sys == MOTOR_CTRL_FOC_SIM)
+    {
+        // 忽略 ADC: 不做 Park, 電流回授為 0
+        foc->i_dq.D = 0.0f;
+        foc->i_dq.Q = 0.0f;
+        return;
+    }
     PARK_run(&foc->clarke_h.ab, &foc->dq_sc, &foc->i_dq);
 }
 
@@ -251,6 +278,21 @@ static inline void vec_ctrl_bemf(MotorParam *motor)
     bemf->rad_err = var_wrap_PN(bemf->rad - foc->d_rad, PI_MUL(2));
 }
 
+/**
+ * @brief FOC 速度環 (僅 MOTOR_ROTATE_NORMAL, 每 MOTOR_SPD_LOOP_DIV 次 ticks_tim 執行一次)
+ *        輸出 pi_omega.out_fix 為 Iq 命令 (vec_ctrl_pi_id_iq 使用)
+ */
+static inline void vec_ctrl_spd_loop(MotorParam *motor)
+{
+    MotorFOCParam *foc = &motor->foc;
+    if (motor->rotate.ref_sys != MOTOR_ROTATE_NORMAL) return;
+    if (foc->ticks_tim % MOTOR_SPD_LOOP_DIV != 0) return;
+
+    foc->pi_omega.reference = motor->speed.ref_omega;
+    foc->pi_omega.feedback  = motor->speed.fbk_omega;
+    PI_run(&foc->pi_omega);
+}
+
 static inline void vec_ctrl_pi_id_iq(MotorParam *motor)
 {
     MotorFOCParam *foc = &motor->foc;
@@ -285,26 +327,21 @@ static inline void vec_ctrl_ipark(MotorParam *motor)
     {
         case MOTOR_CTRL_FOC_POS:
         case MOTOR_CTRL_FOC_ROT_CMD:
-        {
-            // 0.2f
-            VAR_CLAMPF_STATIC(foc->v_dq.D, motor->speed.ref_rpm, -1.0f, 1.0f);
-            foc->v_dq.Q = 0.0f;
-            break;
-        }
         case MOTOR_CTRL_FOC_ROT_AUTO:
+        case MOTOR_CTRL_FOC_HALL_TEST:
         {
-            // 方向由 ref_rpm 正負決定 (見 park), Vd 取絕對值
-            float32_t vd = motor->speed.ref_rpm;
-            if (vd < 0.0f) vd = -vd;
-            VAR_CLAMPF_STATIC(foc->v_dq.D, vd, 0.0f, 1.0f);
+            // d 軸定位 / 拖動: 固定電壓, 旋轉方向由感測模式決定
+            foc->v_dq.D = MOTOR_FOC_VDQ_VOLTAGE;
             foc->v_dq.Q = 0.0f;
             break;
         }
+        case MOTOR_CTRL_FOC_SIM:
         case MOTOR_CTRL_FOC_OL_VDQ:
         {
+            // q 軸開環: 固定電壓, 正負依 ref_rpm 方向 (超前旋轉方向 90 度)
             foc->v_dq.D = 0.0f;
-            // 0.15f
-            VAR_CLAMPF_STATIC(foc->v_dq.Q, motor->speed.ref_rpm, -1.0f, 1.0f);
+            foc->v_dq.Q = (motor->speed.ref_rpm >= 0.0f) ?
+                MOTOR_FOC_VDQ_VOLTAGE : -MOTOR_FOC_VDQ_VOLTAGE;
             break;
         }
         default:
@@ -472,21 +509,23 @@ static inline void foc_idq_record(MotorParam *motor)
 
 void motor_foc_run(MotorParam *motor)
 {
+    motor->foc.ticks_tim++;
     RESULT_CHECK_RET_VOID(vec_ctrl_angle_upd(motor));
-    if (motor->foc.start_tick > 0)
+    if (motor->ctrl.ref_sys == MOTOR_CTRL_FOC_SIM)
     {
-        // 此期間不取樣電流, 恢復後重新記錄 BEMF 前值
-        motor->foc.bemf.inited = 0;
-        // Todo FOC初始角度測試 先用簡單的120度控制等效於60度換相 讓馬達轉起來再說
-        if (--motor->foc.start_tick == 0)
-            motor_switch_ctrl_system(motor, motor->ctrl.ref_user);
-        return;
+        // 模擬: 忽略 ADC, 不跑 BEMF / 速度環 / 電流環, Vq 開環 (見 ipark)
+        vec_ctrl_park(motor);
+        vec_ctrl_ipark(motor);
     }
-    vec_ctrl_clarke(motor);
-    vec_ctrl_park(motor);
-    vec_ctrl_bemf(motor);
-    vec_ctrl_pi_id_iq(motor);
-    vec_ctrl_ipark(motor);
+    else
+    {
+        vec_ctrl_clarke(motor);
+        vec_ctrl_park(motor);
+        vec_ctrl_bemf(motor);
+        vec_ctrl_spd_loop(motor);
+        vec_ctrl_pi_id_iq(motor);
+        vec_ctrl_ipark(motor);
+    }
 #if MOTOR_SVPWM_MINMAX
     vec_ctrl_svpwm_minmax(motor);
 #else

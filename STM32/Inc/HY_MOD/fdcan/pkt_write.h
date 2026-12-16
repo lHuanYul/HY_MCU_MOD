@@ -7,8 +7,7 @@ Result fdcan_pkt_write_test(FdcanParametar *fdcan);
 #ifdef MCU_MOTOR_CTRL
 #include "HY_MOD/motor/basic.h"
 
-Result fdcan_motor_rpm_send(FdcanParametar *fdcan, MotorParam *motor);
-Result fdcan_motor_idq_send(FdcanParametar *fdcan, MotorParam *motor, uint8_t idq_sel);
+Result fdcan_motor_data_build(FdcanParametar *fdcan, MotorParam *motor);
 #endif
 
 #ifdef MCU_VEHICLE_MAIN

@@ -31,7 +31,11 @@ Result fdcan_ring_push(FdcanRing *self, FdcanPkt *pkt, uint8_t drop)
 {
     if (FDCAN_RING_IS_FULL(self))
     {
-        if (drop) return RESULT_ERROR(RESULT_ERROR_FULL);
+        if (drop)
+        {
+            self->drop_cnt++;
+            return RESULT_ERROR(RESULT_ERROR_FULL);
+        }
         /* 覆寫模式：推進讀取端指標以避免計數溢位失真 */
         self->out = self->in - self->cap + 1;
         self->drop_cnt++;

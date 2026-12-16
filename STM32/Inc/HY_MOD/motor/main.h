@@ -37,14 +37,11 @@ void motor_adcs_init(MotorParam *motor);
  * 
  * @param motor 馬達控制參數結構體指標
  */
-void motor_adcs_I_inject(MotorParam *motor);
-
-void motor_adcs_V_inject(MotorParam *motor);
-
-void motor_adcs_I_calculate(MotorParam *motor);
+void motor_adcs_inject(MotorParam *motor);
 
 #define DEMAG_BLANKING_TICKS 3 // 換相初期消磁遮蔽 (前3個tick不判定)
-void motor_adcs_V_calculate(MotorParam *motor);
+void motor_adcs_calculate(MotorParam *motor);
+
 /**
  * @brief 設定目標轉速 (轉向: 從馬達尾端看向出軸, 逆時針 CCW 為正 = 由出軸端看順時針)
  * 

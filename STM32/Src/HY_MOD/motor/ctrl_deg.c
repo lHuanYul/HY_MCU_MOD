@@ -2,6 +2,7 @@
 #ifdef HY_MOD_STM32_MOTOR
 
 #include "HY_MOD/motor/main.h"
+#include "HY_MOD/motor/rotor.h"
 
 static const StepDriveLUT STEP_DRIVE_TABLE[] = {
     // Step 0 (4): U=HIGH, V=NONE (Rising), W=LOW
@@ -151,8 +152,113 @@ void motor_deg_test(MotorParam *motor)
     ctrl_load(motor);
 }
 
+/* ---------- 反轉保護 (僅 120 度控制使用) ---------- */
+
+/**
+ * @brief 轉速低於 save_stop_omega 時套用 ref_omega 的方向至 deg.reverse
+ */
+static Result deg_reverse_upd(MotorParam *motor)
+{
+    if (fabsf(motor->speed.fbk_omega) > motor->speed.save_stop_omega)
+        return RESULT_ERROR(RESULT_ERROR_FAIL);
+
+    motor->deg.reverse = (motor->speed.ref_omega < 0.0f);
+    return RESULT_OK(motor);
+}
+
+/**
+ * @brief 檢查轉速目標與目前方向, 不一致時:
+ *        低速 -> 直接換向; 高速 -> 暫存目前模式並進入 MOTOR_CTRL_120_DIREC_SW
+ */
+static void deg_check_reverse(MotorParam *motor)
+{
+    if (motor->speed.ref_omega == 0.0f) return;
+    if (motor->deg.reverse == (motor->speed.ref_omega < 0.0f)) return;
+
+    if (RESULT_CHECK_OK(deg_reverse_upd(motor)))
+    {
+        motor_rotor_stop_cbi(motor);
+        return;
+    }
+
+    motor->ctrl.ref_sys_temp = motor->ctrl.ref_sys;
+    motor_switch_ctrl_system(motor, MOTOR_CTRL_120_DIREC_SW);
+}
+
+/**
+ * @brief MOTOR_CTRL_120_DIREC_SW 中: 仍高速則滑行, 降至安全轉速後換向並切回原模式
+ *        (rotate_status_upd 於 DIREC_SW 且使用者要求 NORMAL 時不介入, 由此管理 rotate.ref_sys)
+ */
+static void deg_proc_safe_reverse(MotorParam *motor)
+{
+    if (RESULT_CHECK_ERR(deg_reverse_upd(motor)))
+    {
+        motor->rotate.ref_sys = MOTOR_ROTATE_COAST;
+        return;
+    }
+
+    motor_rotor_stop_cbi(motor);
+    motor_switch_ctrl_system(motor, motor->ctrl.ref_sys_temp);
+}
+
+/**
+ * @brief 反轉保護排程 (每 MOTOR_DEG_REV_CHK_DIV 次 deg ticks_tim)
+ */
+static inline void deg_reverse_guard(MotorParam *motor)
+{
+    if (motor->deg.ticks_tim % MOTOR_DEG_REV_CHK_DIV != 0) return;
+    switch (motor->ctrl.ref_sys)
+    {
+        case MOTOR_CTRL_120_I_F_SAME:
+        case MOTOR_CTRL_120_I_F_ACCE:
+        case MOTOR_CTRL_120_NORMAL:
+        case MOTOR_CTRL_120_DUTY:
+        {
+            deg_check_reverse(motor);
+            break;
+        }
+        case MOTOR_CTRL_120_DIREC_SW:
+        {
+            deg_proc_safe_reverse(motor);
+            break;
+        }
+        default: break; // FOC_I_F_ACCE 等: 不處理 (同原行為)
+    }
+}
+
+/**
+ * @brief 120 度速度環 (僅 MOTOR_ROTATE_NORMAL, 每 MOTOR_SPD_LOOP_DIV 次 ticks_tim 執行一次)
+ *        I_F_SAME / DUTY 模式 ref_rpm 借用為開環 duty, 其餘取速度環輸出
+ */
+static inline void deg_spd_loop(MotorParam *motor)
+{
+    MotorDEGParam *deg = &motor->deg;
+    if (deg->ticks_tim % MOTOR_SPD_LOOP_DIV != 0) return;
+
+    deg->pi_omega.reference = motor->speed.ref_omega;
+    deg->pi_omega.feedback  = motor->speed.fbk_omega;
+    PI_run(&deg->pi_omega);
+    switch (motor->ctrl.ref_sys)
+    {
+        case MOTOR_CTRL_120_I_F_SAME:
+        case MOTOR_CTRL_120_DUTY:
+        {
+            VAR_CLAMPF_STATIC(deg->load_duty_val, fabsf(motor->speed.ref_rpm), 0.0f, 1.0f);
+            break;
+        }
+        default:
+        {
+            deg->load_duty_val = deg->pi_omega.out_fix;
+            break;
+        }
+    }
+}
+
 void motor_deg_120_load(MotorParam *motor, uint8_t id)
 {
+    if (motor->rotate.ref_sys == MOTOR_ROTATE_UNINIT) return;
+    motor->deg.ticks_tim++;
+    deg_reverse_guard(motor);
     switch (motor->rotate.ref_sys)
     {
     	case MOTOR_ROTATE_UNINIT: return;
@@ -170,6 +276,7 @@ void motor_deg_120_load(MotorParam *motor, uint8_t id)
         }
         case MOTOR_ROTATE_NORMAL:
         {
+            deg_spd_loop(motor);
             if (!motor->deg.reverse)
                 motor->deg.load_phase_id = id;
             else
@@ -179,9 +286,8 @@ void motor_deg_120_load(MotorParam *motor, uint8_t id)
         case MOTOR_ROTATE_LOCK_FIN:
         {
             motor->deg.load_duty_val = 0.2f;
-            // Todo
-            // motor->rotor.virtual = motor->rotor.curr;
-            motor->deg.load_phase_id = motor->rotor.virtual;
+            // 鎖定於進入 LOCK_FIN 時的轉子位置 (見 rotate_status_upd)
+            motor->deg.load_phase_id = motor->deg.lock_phase_id;
             break;
         }
     }
@@ -253,45 +359,6 @@ void deg_ctrl_180_load(MotorParameter *motor)
     }
 }
 */
-
-#include "HY_MOD/motor/rotor.h"
-
-Result motor_deg_reverse_upd(MotorParam *motor)
-{
-    if (fabsf(motor->speed.fbk_omega) > motor->speed.save_stop_omega)
-        return RESULT_ERROR(RESULT_ERROR_FAIL);
-    
-    motor->deg.reverse = (motor->speed.ref_omega < 0.0f);
-    return RESULT_OK(motor);
-}
-
-void motor_deg_check_reverse(MotorParam *motor)
-{
-    if (motor->speed.ref_omega == 0.0f) return;
-    if (motor->deg.reverse == (motor->speed.ref_omega < 0.0f)) return;
-
-    if (RESULT_CHECK_OK(motor_deg_reverse_upd(motor)))
-    {
-        motor_rotor_stop_cbi(motor);
-        return;
-    }
-
-    motor->ctrl.ref_sys_temp = motor->ctrl.ref_sys;
-    motor_switch_ctrl_system(motor, MOTOR_CTRL_120_DIREC_SW);
-}
-
-void motor_deg_proc_safe_reverse(MotorParam *motor)
-{
-    if (RESULT_CHECK_ERR(motor_deg_reverse_upd(motor)))
-    {
-        motor->rotate.ref_sys = MOTOR_ROTATE_COAST;
-        return;
-    }
-
-    motor_rotor_stop_cbi(motor);
-    motor_switch_ctrl_system(motor, motor->ctrl.ref_sys_temp);
-    return;
-}
 
 void motor_deg_stop_cbi(MotorParam *motor)
 {

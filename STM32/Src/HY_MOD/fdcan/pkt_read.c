@@ -8,6 +8,7 @@
 #ifdef MCU_MOTOR_CTRL
 
 #include "HY_MOD/motor/main.h"
+#include "HY_MOD/motor/rotor.h"
 
 Result fdcan_pkt_ist_read(FdcanParametar *fdcan, FdcanPkt *pkt)
 {
@@ -47,8 +48,8 @@ Result fdcan_pkt_ist_read(FdcanParametar *fdcan, FdcanPkt *pkt)
                 }
                 case (uint8_t)0xF0:
                 {
-                    motor->foc.d_rad =
-                        var_wrap_P(motor->foc.d_rad + PI_DIV(6), PI_MUL(2));
+                    // MOTOR_SENSOR_SIM_MANUAL: 手動推進虛擬霍爾一格 (+60 度)
+                    motor_rotor_sim_step(motor, 1);
                     return RESULT_OK(fdcan);
                 }
                 case CMD_WHEEL_B0_FDCAN:
@@ -110,11 +111,11 @@ Result fdcan_pkt_ist_read(FdcanParametar *fdcan, FdcanPkt *pkt)
     uint8_t code;
     switch (pkt->id)
     {
-        case CAN_ID_WHEEL_LEFT_RET_RPM:
+        case CAN_ID_WHEEL_LEFT_RET:
         {
             return motor_pkt(pkt, &vehicle_h.motor_left);
         }
-        case CAN_ID_WHEEL_RIGHT_RET_RPM:
+        case CAN_ID_WHEEL_RIGHT_RET:
         {
             return motor_pkt(pkt, &vehicle_h.motor_right);
         }

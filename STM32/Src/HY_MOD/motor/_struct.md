@@ -35,7 +35,7 @@ MotorParameter
 │   ├── pwm_it_f (float32_t) // PWM 中斷頻率
 │   ├── pwm_it_t (float32_t) // PWM 中斷週期 = 1 / pwm_it_f (FOC 控制週期 dt)
 │   ├── omega_fbk (float32_t) // 霍爾間隔 → 輸出軸轉速 (omega) 轉換常數
-│   └── foc_it_angle_itpl (float32_t) // PWM 週期 → 電角度內插轉換常數
+│   └── spd_iir_tau (float32_t) // 轉速回授 IIR 時間常數 = 1 / (2π·MOTOR_SPD_IIR_FC)
 ├── init_cnt (uint32_t) // 初始化計數器
 ├── ctrl_h (MotorCtrlParam) // 馬達控制模式 (120度與 FOC 以及細部)
 │   ├── ref_ori (MotorCtrl) // 原始控制模式參考
@@ -49,7 +49,7 @@ MotorParameter
 │   ├── fbk_rpm (float32_t) // 回授轉速 (RPM)
 │   ├── fbk_omega (float32_t) // 回授角速度 (rad/s)
 │   └── save_stop_omega (float32_t) // 安全停轉角速度阈值
-├── tim_tick (uint32_t) // 計時中斷計數
+├── ticks_tim (uint32_t) // 計時中斷計數
 ├── adc (MotorADC) // 電流 ADC 數據
 │   ├── adc_u / adc_v / adc_w (AdcCurrentParameter*) // 各相 ADC 配置結構體指標
 │   ├── adc_uvw[3] (AdcCurrentParameter*)
@@ -57,16 +57,15 @@ MotorParameter
 │   ├── uvw[3] (float32_t)
 │   └── total (float32_t) // 三相電流總和 (理論上應接近 0)
 ├── hall_h (MotorHallParam) // 霍爾感測器狀態
-│   ├── time_hist_head (volatile uint8_t) // 霍爾跳變間隔歷史緩衝區標頭 ID
-│   ├── time_hist_len (volatile uint8_t) // 霍爾跳變間隔歷史長度
-│   ├── time_hist[MOTOR_SPD_CNT] (uint32_t) // 霍爾跳變間隔時間歷史記錄
+│   ├── spd_skip (volatile uint8_t) // 下一個換相間隔不完整 (停轉 / 切換模式後), 不納入轉速回授
 │   ├── current (volatile uint8_t) // 目前霍爾狀態/相位
 │   ├── last (uint8_t) // 上次霍爾狀態/相位
 │   ├── wrong (volatile uint8_t) // 錯誤狀態標記
 │   ├── virtual (volatile uint8_t) // 虛擬霍爾相位 (用於自動旋轉測試)
-│   └── stop_tick (uint32_t) // 停轉判定計時器
+│   └── ticks_stop (uint32_t) // 停轉判定計時器
 ├── sless_h (MotorSLessParam) // 無感測器控制參數 (保留擴充用)
 ├── deg (MotorDEGParameter) // 120度方波控制參數
+│   ├── ticks_tim (uint32_t) // 120 度週期計數 (速度環每 MOTOR_SPD_LOOP_DIV 次執行)
 │   ├── reverse (bool) // 反轉標記
 │   ├── duty_val (float32_t) // DEG 模式總占空比值
 │   ├── duty_h (MotorPhaseDuty) // DEG 模式三相個別占空比
@@ -74,10 +73,12 @@ MotorParameter
 │   ├── pi_omega (PI_CTRL) // 速度環 PI 控制器
 │   └── pi_current (PI_CTRL) // 電流環 PI 控制器
 ├── foc (MotorFOCParameter) // FOC 核心控制參數
-│   ├── init_cnt (uint32_t) // FOC 初始化計數
+│   ├── ticks_tim (uint32_t) // FOC 週期計數 (每次 motor_foc_run 遞增, 切入 FOC 時歸零)
+│   ├── ticks_init (uint32_t) // FOC_I_F_ACCE 階段遞增計數 (達 MOTOR_FOC_INIT_TICKS: FOC_INIT 則切入 FOC_NORMAL)
 │   ├── rotor_rad (float32_t) // 霍爾磁區角 pos·60°
-│   ├── rad_itpl (volatile float32_t) // FOC 角度內插增量 (Angle Interpolation)
+│   ├── rad_itpl (volatile float32_t) // FOC 角度內插增量 = fbk_omega·極對數·齒輪比·pwm_it_t (僅 HALL_EXTI / HALL_PWM_T / SIM_AUTO_HALL)
 │   ├── rad_acc (float32_t) // 內插角度累積值 (過下一個霍爾中斷後重置)
+│   ├── rad_itpl_err (float32_t) // SIM_AUTO_HALL: 插值角度 - 模擬真實角度
 │   ├── d_rad (float32_t) // 轉子 d 軸電角 [0, 2π) (原 rotor_exp_rad)
 │   ├── q_rad (float32_t) // [監測] 轉子 q 軸電角 = d_rad + π/2
 │   ├── dq_sc (SIN_COS) // sin/cos(d_rad), Park 與反 Park 共用
@@ -110,4 +111,5 @@ MotorParameter
     ├── idq_head (uint16_t) // 下一筆寫入位置 (最新 = head - 1)
     ├── idq_div_cnt (uint16_t) // 降採樣計數
     ├── idq_hold (uint8_t) // 1: 暫停記錄
-    └── hall_bound[2][6] / hall_bound_cnt[2][6] // ROT_AUTO 霍爾邊界角度 [正/反轉][邊界 k]
+    ├── hall_bound[2][6] / hall_bound_cnt[2][6] // HALL_TEST 霍爾邊界角度 [正/反轉][邊界 k]
+    └── hall_bound_last (volatile uint8_t) // 霍爾邊界記錄用: 上次輪詢的實際 Hall 扇區 (SIM + HALL_TEST)

@@ -54,23 +54,13 @@ void motor_deg_test(MotorParam *motor);
 
 void motor_deg_120_load(MotorParam *motor, uint8_t id);
 // void deg_ctrl_180_load(MotorParam *motor);
-/**
- * @brief 檢查轉速目標與回授方向，若不一致則請求進入換向過渡狀態
- */
-void motor_deg_check_reverse(MotorParam *motor);
-Result motor_deg_reverse_upd(MotorParam *motor);
-/**
- * @brief 監控滑行減速至安全轉速後，正式套用反轉並切回正常控制
- */
-void motor_deg_proc_safe_reverse(MotorParam *motor);
 void motor_deg_stop_cbi(MotorParam *motor);
 
 // ---------- Control FOC ----------
 
-void motor_foc_pi_init(MotorParam *motor);
-void motor_foc_bemf_init(MotorParam *motor);
+void motor_foc_init(MotorParam *motor);
 void motor_foc_reset(MotorParam *motor);
-void motor_foc_hall_timer_cbi(MotorParam *motor);
+void motor_foc_hall_event_cbi(MotorParam *motor);
 void motor_foc_run(MotorParam *motor);
 void motor_foc_load(MotorParam *motor);
 void motor_foc_stop_cbi(MotorParam *motor);

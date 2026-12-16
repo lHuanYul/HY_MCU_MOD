@@ -20,40 +20,37 @@ Result fdcan_pkt_write_test(FdcanParametar *fdcan)
 
 #ifdef MCU_MOTOR_CTRL
 
-Result fdcan_motor_rpm_send(FdcanParametar *fdcan, MotorParam *motor)
+/**
+ * @brief 記錄當下馬達資料並建包, 推入 motor_tx_buf (於 motor_pwm_cb 中斷內呼叫)
+ * @note  滿時丟棄新封包 (drop = 1), 不移動讀取端指標, 以維持單生產者單消費者無鎖安全
+ *
+ * CAN_ID_WHEEL_RET (左 0x100 / 右 0x101), 28 bytes, 大端序:
+ * | bytes | 欄位    | 型別 | 說明                       |
+ * | 0-3   | tick    | u32  | 時間戳 (fdcan->tim_tick)   |
+ * | 4-7   | rpm_ref | f32  | 轉速命令 (RPM)             |
+ * | 8-11  | rpm_fbk | f32  | 轉速回授 (RPM)             |
+ * | 12-15 | id_ref  | f32  | d 軸電流命令 (pu)          |
+ * | 16-19 | id_fbk  | f32  | d 軸電流回授 (pu)          |
+ * | 20-23 | iq_ref  | f32  | q 軸電流命令 (pu)          |
+ * | 24-27 | iq_fbk  | f32  | q 軸電流回授 (pu)          |
+ */
+#define MOTOR_DATA_PKT_LEN  (sizeof(uint32_t) + sizeof(float32_t) * 6)
+Result fdcan_motor_data_build(FdcanParametar *fdcan, MotorParam *motor)
 {
     FdcanPkt pkt = {0};
-    fdcan_pkt_set_id(&pkt, CAN_ID_WHEEL_RET_RPM);
-    RESULT_CHECK_HANDLE(fdcan_pkt_set_len(&pkt, sizeof(uint32_t) + sizeof(float32_t) * 2));
+    fdcan_pkt_set_id(&pkt, CAN_ID_WHEEL_RET);
+    RESULT_CHECK_RET_RES(fdcan_pkt_set_len(&pkt, MOTOR_DATA_PKT_LEN));
 
-    var_u32_to_u8_be(fdcan->tim_tick, pkt.data);
-    
-    var_f32_to_u8_be(motor->speed.ref_omega, pkt.data + 4);
-    var_f32_to_u8_be(motor->speed.fbk_omega, pkt.data + 8);
+    const MotorFOCParam *foc = &motor->foc;
+    var_u32_to_u8_be(fdcan->tim_tick,           pkt.data);
+    var_f32_to_u8_be(motor->speed.ref_rpm,      pkt.data + 4);
+    var_f32_to_u8_be(motor->speed.fbk_rpm,      pkt.data + 8);
+    var_f32_to_u8_be(foc->pi_Id_h.reference,    pkt.data + 12);
+    var_f32_to_u8_be(foc->pi_Id_h.feedback,     pkt.data + 16);
+    var_f32_to_u8_be(foc->pi_Iq_h.reference,    pkt.data + 20);
+    var_f32_to_u8_be(foc->pi_Iq_h.feedback,     pkt.data + 24);
 
-    RESULT_CHECK_HANDLE(fdcan_ring_push(&fdcan->tx_buf, &pkt, 0));
-    return RESULT_OK(fdcan);
-}
-
-Result fdcan_motor_idq_send(FdcanParametar *fdcan, MotorParam *motor, uint8_t idq_sel)
-{
-    FdcanPkt pkt = {0};
-    fdcan_pkt_set_id(&pkt, CAN_ID_WHEEL_RET_IDQ);
-    RESULT_CHECK_HANDLE(fdcan_pkt_set_len(&pkt, sizeof(uint32_t) + sizeof(float32_t) * 10));
-
-    var_u32_to_u8_be(fdcan->tim_tick, pkt.data);
-    // 取最近 10 筆: idq_sel = 0 為較舊 5 筆, idq_sel = 5 為最新 5 筆
-    const MotorHistoryArray *h = &motor->history;
-    uint16_t idx = (uint16_t)((h->idq_head + MOTOR_IDQ_REC_LEN - 10U + idq_sel) % MOTOR_IDQ_REC_LEN);
-    uint8_t j;
-    for (j = 0; j < 5; j++)
-    {
-        var_f32_to_u8_be(h->id_fbk[idx], pkt.data + 4 + j * 4);
-        var_f32_to_u8_be(h->iq_fbk[idx], pkt.data + 4 + (j + 5) * 4);
-        if (++idx >= MOTOR_IDQ_REC_LEN) idx = 0;
-    }
-
-    RESULT_CHECK_HANDLE(fdcan_ring_push(&fdcan->tx_buf, &pkt, 0));
+    RESULT_CHECK_RET_RES(fdcan_ring_push(&fdcan->motor_tx_buf, &pkt, 1));
     return RESULT_OK(fdcan);
 }
 

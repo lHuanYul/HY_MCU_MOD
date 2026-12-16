@@ -28,7 +28,6 @@ static void motor_init_system(MotorParam *motor)
         (float32_t)*const_h->PWM_tim_clk;
 
     TIM_TypeDef *Hall_Inst = const_h->Hall_htimx->Instance;
-    motor->system.Hall_Addr_IT = &(Hall_Inst->EGR);
     motor->system.Hall_Addr_CCR = TIMER_GET_CCR_ADDR(Hall_Inst, const_h->Hall_tim_val_ch);
     motor->system.hall_freq =
         (float32_t)*const_h->Hall_tim_clk /
@@ -43,16 +42,15 @@ static void motor_init_system(MotorParam *motor)
     motor->system.omega_fbk = // 單次霍爾
         (motor->system.hall_freq * PI_MUL(2)) /
         (6.0f * ((float32_t)const_h->model->pole / 2.0f) * const_h->model->gear); // 運算時再/total時間
-    motor->system.foc_it_angle_itpl = // 單次霍爾
-        motor->system.pwm_it_t
-        * PI_DIV(3) / motor->system.hall_period;
+    motor->system.spd_iir_tau = (MOTOR_SPD_IIR_FC > 0.0f)
+        ? VAR_ONE_DIV(PI_MUL(2) * MOTOR_SPD_IIR_FC)
+        : 0.0f;
 
     motor->deg.pi_omega.Kp = const_h->model->deg_spd_Kp;
     motor->deg.pi_omega.Ki = const_h->model->deg_spd_Ki;
     motor->deg.pi_omega.max = 1.0f;
     motor->deg.pi_omega.min = 0.0f;
-    motor_foc_pi_init(motor);
-    motor_foc_bemf_init(motor); // 需在 motor_foc_pi_init() (V_base) 之後
+    motor_foc_init(motor);
 }
 
 /**
@@ -112,7 +110,7 @@ static void motor_init_timer(MotorParam *motor)
 
 void motor_init(MotorParam *motor)
 {
-    motor->init_tick = 0;
+    motor->ticks_init = 0;
     motor_init_system(motor);
     motor_init_adc_iir(motor);
     motor_init_adc(motor);
@@ -195,23 +193,18 @@ static inline void motor_adc_pu_upd(MotorADCData *d, float32_t raw)
     d->pu += d->iir_alpha * (raw - d->pu);
 }
 
-inline void motor_adcs_I_inject(MotorParam *motor)
+inline void motor_adcs_inject(MotorParam *motor)
 {
     MotorADCParam *a = &motor->adc;
     adc_upd_inject(&a->u_cur.adc.basic);
     adc_upd_inject(&a->v_cur.adc.basic);
     adc_upd_inject(&a->w_cur.adc.basic);
-}
-
-inline void motor_adcs_V_inject(MotorParam *motor)
-{
-    MotorADCParam *a = &motor->adc;
     adc_upd_inject(&a->u_vol.adc.basic);
     adc_upd_inject(&a->v_vol.adc.basic);
     adc_upd_inject(&a->w_vol.adc.basic);
 }
 
-void motor_adcs_I_calculate(MotorParam *motor)
+void motor_adcs_calculate(MotorParam *motor)
 {
     MotorADCParam *a = &motor->adc;
     adcm_update(&a->u_cur.adc);
@@ -232,15 +225,9 @@ void motor_adcs_I_calculate(MotorParam *motor)
     motor_adc_pu_upd(&a->u_cur, (a->u_cur.adc.value - avg) * inv_i_rated);
     motor_adc_pu_upd(&a->v_cur, (a->v_cur.adc.value - avg) * inv_i_rated);
     motor_adc_pu_upd(&a->w_cur, (a->w_cur.adc.value - avg) * inv_i_rated);
-}
 
-void motor_adcs_V_calculate(MotorParam *motor)
-{
-    // 消磁遮蔽
-    motor->tim_tick_ch_phase++;
-    if (motor->tim_tick_ch_phase < DEMAG_BLANKING_TICKS) return;
-
-    MotorADCParam *a = &motor->adc;
+    // 消磁遮蔽 (計數於 motor_pwm_cb 遞增)
+    if (motor->rotor.ticks_since_comm < DEMAG_BLANKING_TICKS) return;
 
     adcm_update(&a->u_vol.adc);
     adcm_update(&a->v_vol.adc);
@@ -249,11 +236,11 @@ void motor_adcs_V_calculate(MotorParam *motor)
     adcm_max_min_upd(&a->v_vol.adc);
     adcm_max_min_upd(&a->w_vol.adc);
 
-    float32_t total =
+    total =
         a->u_vol.adc.value +
         a->v_vol.adc.value +
         a->w_vol.adc.value;
-    float32_t avg = total * VAR_ONE_DIV(3);
+    avg = total * VAR_ONE_DIV(3);
     a->avg_v = avg;
 
     float32_t inv_v_rated = VAR_ONE_DIV(motor->system.const_h.model->rated_voltage);
@@ -294,6 +281,16 @@ void motor_set_rotate_mode(MotorParam *motor, MotorRotateMode mode)
 void motor_switch_ctrl_system(MotorParam *motor, MotorCtrlMode ctrl)
 {
     const MotorConst *const_h = &motor->system.const_h;
+    // FOC_INIT 不是實際運行模式: 系統先以 FOC_I_F_ACCE 加速
+    if (ctrl == MOTOR_CTRL_FOC_INIT) ctrl = MOTOR_CTRL_FOC_I_F_ACCE;
+    // 模式未變: 不重新設定 PWMN 腳位 / Hall 溢位
+    if (ctrl == motor->ctrl.ref_sys) return;
+    // 新進入 FOC_I_F_ACCE (含停機 / 煞車後恢復) 時重新計時
+    if ((ctrl == MOTOR_CTRL_FOC_I_F_ACCE) && (motor->ctrl.ref_sys != MOTOR_CTRL_FOC_I_F_ACCE))
+        motor->foc.ticks_init = 0;
+    // 新進入 FOC_HALL_TEST: 第一次 Hall 讀值只作為起點
+    if (ctrl == MOTOR_CTRL_FOC_HALL_TEST)
+        motor_rotor_hall_test_reset(motor);
     switch (ctrl)
     {
         case MOTOR_CTRL_UNINIT:
@@ -304,6 +301,7 @@ void motor_switch_ctrl_system(MotorParam *motor, MotorCtrlMode ctrl)
         case MOTOR_CTRL_120_NORMAL:
         case MOTOR_CTRL_120_DUTY:
         case MOTOR_CTRL_120_DIREC_SW:
+        case MOTOR_CTRL_FOC_INIT:
         case MOTOR_CTRL_FOC_I_F_ACCE:
         {
             motor_rotor_set_overflow(motor, 17000000);
@@ -327,6 +325,7 @@ void motor_switch_ctrl_system(MotorParam *motor, MotorCtrlMode ctrl)
         case MOTOR_CTRL_FOC_POS:
         case MOTOR_CTRL_FOC_ROT_CMD:
         case MOTOR_CTRL_FOC_ROT_AUTO:
+        case MOTOR_CTRL_FOC_HALL_TEST:
         case MOTOR_CTRL_FOC_OL_VDQ:
         case MOTOR_CTRL_FOC_OL_IQ:
         {
@@ -354,9 +353,18 @@ void motor_set_ctrl_mode(MotorParam *motor, MotorCtrlMode ctrl)
         case MOTOR_CTRL_120_I_F_SAME:
         case MOTOR_CTRL_120_I_F_ACCE:
         case MOTOR_CTRL_120_DIREC_SW:
-        case MOTOR_CTRL_FOC_I_F_ACCE:
         {
             motor_switch_ctrl_system(motor, ctrl);
+            motor->deg.ticks_tim = 0;
+            break;
+        }
+        case MOTOR_CTRL_FOC_INIT:
+        case MOTOR_CTRL_FOC_I_F_ACCE:
+        {
+            // 加速期間輸出為 120 度, deg 速度環同時運行
+            motor_switch_ctrl_system(motor, ctrl);
+            motor->deg.ticks_tim = 0;
+            motor->foc.ticks_tim = 0;
             break;
         }
         case MOTOR_CTRL_FOC_NORMAL:
@@ -364,11 +372,12 @@ void motor_set_ctrl_mode(MotorParam *motor, MotorCtrlMode ctrl)
         case MOTOR_CTRL_FOC_POS:
         case MOTOR_CTRL_FOC_ROT_CMD:
         case MOTOR_CTRL_FOC_ROT_AUTO:
+        case MOTOR_CTRL_FOC_HALL_TEST:
         case MOTOR_CTRL_FOC_OL_VDQ:
         case MOTOR_CTRL_FOC_OL_IQ:
         {
             motor_switch_ctrl_system(motor, ctrl);
-            motor->foc.start_tick = 0;
+            motor->foc.ticks_tim = 0;
             break;
         }
     }

@@ -35,6 +35,11 @@ typedef struct FdcanDbg
     float32_t   tim_freq;
 } FdcanDbg;
 
+// 硬體 Tx FIFO 元素數 (G4 固定 3; H7 依 TxFifoQueueElmtsNbr, 可於 config.h 覆寫, 上限 32)
+#ifndef FDCAN_TX_HW_BUF_NUM
+#define FDCAN_TX_HW_BUF_NUM     3
+#endif
+
 typedef struct FdcanParametar
 {
     const FdcanConst const_h;
@@ -42,49 +47,25 @@ typedef struct FdcanParametar
     FdcanModeHY     mode;
     FdcanState      state;
     FdcanRing       tx_buf;
-    uint8_t         tx_cb;
-    uint32_t        tx_lost;
+    uint32_t        tx_cb;     // 成功送出封包數 (Tx Event)
+    uint32_t        tx_lost;   // Tx Event FIFO 溢出次數
+    // 不自動重送 (AutoRetransmission = DISABLE): 送出失敗即放棄, 記錄次數與最新一筆
+    FdcanPkt        tx_inflight[FDCAN_TX_HW_BUF_NUM];   // 各硬體 Tx buffer 在途封包副本
+    volatile uint32_t tx_inflight_mask;                 // 在途 buffer bit mask
+    uint32_t        tx_fail_cnt;    // 送出失敗 (被取消) 封包數
+    FdcanPkt        tx_fail_last;   // 最新一筆送出失敗的封包
     FdcanRing       rx_buf;
-    uint8_t         rx_cb;
-    uint32_t        tim_tick;
+    uint32_t        rx_cb;     // 接收封包數
+    uint32_t        rx_lost;   // 硬體 Rx FIFO 滿而丟棄的新封包數 (rx_buf 滿的丟棄數見 rx_buf.drop_cnt)
+    uint32_t        tim_tick;  // fdcan_tim_cb 計數 (封包時間戳), 每 FDCAN_TICK_WRAP_SEC 秒歸零
     uint32_t        alive_tick;
     volatile bool   test_en;
 #ifdef MCU_MOTOR_CTRL
     uint32_t        motor_alive;
     bool            motor_ret_en;
-    volatile bool   motor_rpm_en;
-    volatile bool   motor_idq_en1;
-    volatile bool   motor_idq_en2;
+    // 馬達回報封包 (PWM 中斷建包 → fdcan_main 轉送至 tx_buf), 單生產者單消費者
+    FdcanRing       motor_tx_buf;
 #endif
 } FdcanParametar;
-
-/**
- * @brief 初始化 FDCAN 硬體周邊與過濾器設定
- * @details 配置全域過濾器規則 (Global Filter)、FIFO0/1 範圍過濾器、發送延遲補償 (TDC)，
- *          並啟動 FDCAN 實例及相關發送、接收與中斷通知。
- * 
- * @param fdcan 指向 FDCAN 控制結構體指標
- */
-void fdcan_setup(FdcanParametar *fdcan);
-/**
- * @brief 計算計時器頻率並啟動基礎定時中斷 (IT)
- * 
- * @param fdcan 指向 FDCAN 控制結構體指標
- */
-void fdcan_tim_start(FdcanParametar *fdcan);
-/**
- * @brief 將發送環形緩衝區 (tx_buf) 內的封包推送至硬體 Tx FIFO
- * 
- * @param fdcan 指向 FDCAN 控制結構體指標
- * @return Result 成功推送或無待發封包時返回 RESULT_OK
- */
-Result fdcan_tx_push(FdcanParametar *fdcan);
-/**
- * @brief FDCAN 模組的主狀態機與週期任務處理常式
- * @details 負責處理 Bus-Off 復位與重啟延遲、自動週期封包發送、Tx FIFO 佇列推送及 Rx FIFO 封包讀取。
- * 
- * @param fdcan 指向 FDCAN 控制結構體指標
- */
-void fdcan_main(FdcanParametar *fdcan);
 
 #endif

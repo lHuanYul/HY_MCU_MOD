@@ -4,7 +4,7 @@
 
 #define CMD_BX_EMPTY                (uint8_t)0x00
 
-//----------------------------------------------------------------------------------------------------
+// ----------------------------------------
 #define CMD_DATA_B0_CONTROL         (uint8_t)0x10   // 回傳資料
 #define CMD_DATA_B0_STOP            (uint8_t)0x11   // 資料收集停止(can)
 #define CMD_DATA_B0_START           (uint8_t)0x12   // 資料收集開始(can)
@@ -25,12 +25,14 @@
 
 //      CMD_DATA_B3_VALUE                           // 資料編號(can)    // 目標ID(車輛位置)
 
-//----------------------------------------------------------------------------------------------------
-#define CAN_ID_WHEEL_LEFT_RET_RPM   (uint32_t)0x100
-#define CAN_ID_WHEEL_LEFT_RET_RPM_FIX   (uint32_t)0x100
-#define CAN_ID_WHEEL_RIGHT_RET_RPM  (uint32_t)0x101
-#define CAN_ID_WHEEL_LEFT_SET_RPM       (uint32_t)0x140
-#define CAN_ID_WHEEL_RIGHT_SET_RPM      (uint32_t)0x141
+// ----------------------------------------
+// 馬達資料回傳 (左 0x100 / 右 0x101), 28 bytes, 大端序
+// | 0-3 tick u32 | 4-7 rpm_ref f32 | 8-11 rpm_fbk f32 | 12-15 id_ref f32 (pu)
+// | 16-19 id_fbk f32 (pu) | 20-23 iq_ref f32 (pu) | 24-27 iq_fbk f32 (pu)
+#define CAN_ID_WHEEL_LEFT_RET       (uint32_t)0x100
+#define CAN_ID_WHEEL_RIGHT_RET      (uint32_t)0x101
+#define CAN_ID_WHEEL_LEFT_SET_RPM   (uint32_t)0x140
+#define CAN_ID_WHEEL_RIGHT_SET_RPM  (uint32_t)0x141
 #define CMD_WHEEL_B0_COAST          (uint8_t)0x00
 #define CMD_WHEEL_B0_BREAK          (uint8_t)0x01
 #define CMD_WHEEL_B0_NORMAL         (uint8_t)0x02
@@ -39,7 +41,7 @@
 #define CMD_WHEEL_B1_REVERSE
 #define CMD_WHEEL_B25_SPD
 
-//----------------------------------------------------------------------------------------------------
+// ----------------------------------------
 
 #define CAN_ID_HALL_ALL_FBK             (uint32_t)0x104
 #define CMD_HALL_B0_FRONT
@@ -47,14 +49,14 @@
 #define CMD_HALL_B2_RIGHT
 // #define CMD_HALL_B3_BATTRY
 
-//----------------------------------------------------------------------------------------------------
+// ----------------------------------------
 #define CAN_ID_RFID_FBK                 (uint32_t)0x105
 #define CMD_RFID_B0_NEW
 #define CMD_RFID_B14_ID
 
 #define CAN_ID_SENSOR
 
-//----------------------------------------------------------------------------------------------------
+// ----------------------------------------
 #define CAN_ID_VEHICLE              (uint32_t)0x107
 #define CMD_VEHI_B0_SET_MODE        (uint8_t)0x00
 #define CMD_VEHI_B0_SET_FREE_VAR    (uint8_t)0x01
@@ -69,7 +71,7 @@
 #define CMD_VEHI_B25_VAR_SPD
 #define CMD_VEHI_B6_VAR_CNT
 
-//----------------------------------------------------------------------------------------------------
+// ----------------------------------------
 #define CMD_MAP_B0_CONTROL          (uint8_t)0x30   // 地圖控制
 
 #define CMD_MAP_B1_INFO             (uint8_t)0x00   // RFID
@@ -81,7 +83,7 @@
 #define CMD_MAP_B2_LEFT             (uint8_t)0x02
 #define CMD_MAP_B2_RIGHT            (uint8_t)0x03
 
-//----------------------------------------------------------------------------------------------------
+// ----------------------------------------
 #define CMD_ARM_B0_CONTROL          (uint8_t)0x31   // 手臂控制
 
 #define CMD_ARM_B1_BOTTOM           (uint8_t)0x00   // 馬達
@@ -97,7 +99,7 @@
 
 //      CMD_ARM_B3_VALUE                            // 方位值0-100
 
-//----------------------------------------------------------------------------------------------------
+// ----------------------------------------
 #define CMD_RFID_B0_CONTROL         (uint8_t)0x32   // RFID控制
 
 #define CMD_RFID_B1_SELECT          (uint8_t)0x00
@@ -113,7 +115,7 @@
 #define CMD_RFID_B4_ONLY_SET        (uint8_t)0x00
 #define CMD_RFID_B4_WRITE           (uint8_t)0x01
 
-//----------------------------------------------------------------------------------------------------
+// ----------------------------------------
 #define CMD_B0_TEST                 (uint8_t)0xFF
 
 #define CMD_B1_TEST0                (uint8_t)0x00
