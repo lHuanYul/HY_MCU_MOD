@@ -354,6 +354,12 @@ static inline void vec_ctrl_ipark(MotorParam *motor)
     IPARK_run(&foc->v_dq, &foc->dq_sc, &foc->v_ab);
 }
 
+// [imax][imin]: U>..>W:1  V>..>W:2  V>..>U:3  W>..>U:4  W>..>V:5  U>..>V:6
+static const uint8_t sector_lut[3][3] = {
+    {0, 6, 1},
+    {3, 0, 2},
+    {4, 5, 0},
+};
 /**
  * @brief SVPWM: min–max 零序注入
  * @note  輸入 Vα/Vβ 為 pu (基準 V_base = Vbus/√3), 輸出 duty = 1/2 + (Vx + Voff) / Vbus
@@ -380,12 +386,6 @@ static inline void vec_ctrl_svpwm_minmax(MotorParam *motor)
     if (vc < vmin) { vmin = vc; imin = 2; }
 
     // Sector 僅供監測 (與 svgendq.c 定義相同, 0° 起逆時針 1~6)
-    // [imax][imin]: U>..>W:1  V>..>W:2  V>..>U:3  W>..>U:4  W>..>V:5  U>..>V:6
-    static const uint8_t sector_lut[3][3] = {
-        {0, 6, 1},
-        {3, 0, 2},
-        {4, 5, 0},
-    };
     foc->sector = sector_lut[imax][imin];
 
     // pu -> duty 比例 (Vx * V_base / Vbus = Vx / √3)

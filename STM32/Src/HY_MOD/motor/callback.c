@@ -9,8 +9,12 @@
 
 __weak void motor_start_spin(MotorParam *motor)
 {
-    motor_set_ctrl_mode(motor, MOTOR_CTRL_FOC_SIM);
-    motor_set_rotor_mode(motor, MOTOR_SENSOR_SIM_AUTO_HALL);
+    // motor_set_ctrl_mode(motor, MOTOR_CTRL_FOC_SIM);
+    // motor_set_rotor_mode(motor, MOTOR_SENSOR_SIM_AUTO_HALL);
+    // motor_set_rotate_mode(motor, MOTOR_ROTATE_NORMAL);
+    // motor_set_speed(motor, 1.0f);
+    motor_set_ctrl_mode(motor, MOTOR_CTRL_FOC_NORMAL);
+    motor_set_rotor_mode(motor, MOTOR_SENSOR_HALL_EXTI);
     motor_set_rotate_mode(motor, MOTOR_ROTATE_NORMAL);
     motor_set_speed(motor, 100.0f);
 }

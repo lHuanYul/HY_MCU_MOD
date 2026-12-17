@@ -25,8 +25,8 @@ const MotorModelData motor_agv = {
     // 速度環 2 kHz (MOTOR_SPD_LOOP_DIV = 10); 原 100 Hz 時 Ki: deg 0.02 / foc 0.05, 現 / 20
     .deg_spd_Kp = 0.05f,
     .deg_spd_Ki = 0.001f,
-    .foc_spd_Kp = 0.5f,
-    .foc_spd_Ki = 0.0025f,
+    .foc_spd_Kp = 0.01f,
+    .foc_spd_Ki = 0.0001f,
 };
 
 // HALL  U:Yellow V:Green W:Blue
