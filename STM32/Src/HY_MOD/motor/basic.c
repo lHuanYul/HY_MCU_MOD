@@ -26,7 +26,7 @@ const MotorModelData motor_agv = {
     .deg_spd_Kp = 0.05f,
     .deg_spd_Ki = 0.001f,
     .foc_spd_Kp = 0.01f,
-    .foc_spd_Ki = 0.0001f,
+    .foc_spd_Ki = 0.00025f,
 };
 
 // HALL  U:Yellow V:Green W:Blue
