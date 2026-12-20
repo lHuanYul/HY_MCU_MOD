@@ -7,8 +7,8 @@
 
 #ifdef MCU_MOTOR_CTRL
 
-#include "HY_MOD/motor/main.h"
-#include "HY_MOD/motor/rotor.h"
+#include "HY_MOD/bldc/main.h"
+#include "HY_MOD/bldc/rotor.h"
 
 Result fdcan_pkt_ist_read(FdcanParametar *fdcan, FdcanPkt *pkt)
 {

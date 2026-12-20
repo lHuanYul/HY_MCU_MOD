@@ -1,7 +1,7 @@
-#include "HY_MOD/motor/rotor.h"
+#include "HY_MOD/bldc/rotor.h"
 #ifdef HY_MOD_STM32_MOTOR
 
-#include "HY_MOD/motor/ctrl.h"
+#include "HY_MOD/bldc/ctrl.h"
 
 /* ---------- Tools ---------- */
 

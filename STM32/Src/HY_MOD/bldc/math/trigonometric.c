@@ -1,8 +1,8 @@
-#include "HY_MOD/motor/math/trigonometric.h"
+#include "HY_MOD/bldc/math/trigonometric.h"
 #ifdef HY_MOD_STM32_MOTOR
 
 #include "HY_MOD/main/variable_cal.h"
-#include "HY_MOD/motor/math/cordic_ll.h"
+#include "HY_MOD/bldc/math/cordic_ll.h"
 
 static const float32_t Table_sin[316] = {
     0,           //	0

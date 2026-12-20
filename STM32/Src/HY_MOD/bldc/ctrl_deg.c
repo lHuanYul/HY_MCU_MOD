@@ -1,8 +1,8 @@
-#include "HY_MOD/motor/ctrl.h"
+#include "HY_MOD/bldc/ctrl.h"
 #ifdef HY_MOD_STM32_MOTOR
 
-#include "HY_MOD/motor/main.h"
-#include "HY_MOD/motor/rotor.h"
+#include "HY_MOD/bldc/main.h"
+#include "HY_MOD/bldc/rotor.h"
 
 static const StepDriveLUT STEP_DRIVE_TABLE[] = {
     // Step 0 (4): U=HIGH, V=NONE (Rising), W=LOW

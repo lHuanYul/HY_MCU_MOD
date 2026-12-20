@@ -1,4 +1,4 @@
-#include "HY_MOD/motor/math/pid.h"
+#include "HY_MOD/bldc/math/pid.h"
 #ifdef HY_MOD_STM32_MOTOR
 
 #include "HY_MOD/main/variable_cal.h"

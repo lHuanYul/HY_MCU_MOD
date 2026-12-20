@@ -1,10 +1,10 @@
-#include "HY_MOD/motor/ctrl.h"
+#include "HY_MOD/bldc/ctrl.h"
 #ifdef HY_MOD_STM32_MOTOR
 
 #include "HY_MOD/main/variable_cal.h"
-#include "HY_MOD/motor/main.h"
-#include "HY_MOD/motor/rotor.h"
-#include "HY_MOD/motor/math/trigonometric.h"
+#include "HY_MOD/bldc/main.h"
+#include "HY_MOD/bldc/rotor.h"
+#include "HY_MOD/bldc/math/trigonometric.h"
 #include "main/_main.h"
 
 /**

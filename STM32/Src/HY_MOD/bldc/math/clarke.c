@@ -1,7 +1,7 @@
-#include "HY_MOD/motor/math/clarke.h"
+#include "HY_MOD/bldc/math/clarke.h"
 #ifdef HY_MOD_STM32_MOTOR
 
-#include "HY_MOD/motor/basic.h"
+#include "HY_MOD/bldc/basic.h"
 
 // Ialpha = Ia
 // Ibata = (Ia+2Ib)/(根號3)

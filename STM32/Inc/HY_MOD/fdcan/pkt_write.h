@@ -5,7 +5,7 @@
 Result fdcan_pkt_write_test(FdcanParametar *fdcan);
 
 #ifdef MCU_MOTOR_CTRL
-#include "HY_MOD/motor/basic.h"
+#include "HY_MOD/bldc/basic.h"
 
 Result fdcan_motor_data_build(FdcanParametar *fdcan, MotorParam *motor);
 #endif

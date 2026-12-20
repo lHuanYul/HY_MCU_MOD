@@ -2,14 +2,14 @@
 #include "main/config.h"
 #ifdef HY_MOD_STM32_MOTOR
 
-#include "HY_MOD/motor/default_config.h"
+#include "HY_MOD/bldc/default_config.h"
 
 #include "HY_MOD/main/fn_state.h"
 #include "HY_MOD/main/variable_cal.h"
-#include "HY_MOD/motor/math/pid.h"
-#include "HY_MOD/motor/math/clarke.h"
-#include "HY_MOD/motor/math/park.h"
-#include "HY_MOD/motor/math/svgendq.h"
+#include "HY_MOD/bldc/math/pid.h"
+#include "HY_MOD/bldc/math/clarke.h"
+#include "HY_MOD/bldc/math/park.h"
+#include "HY_MOD/bldc/math/svgendq.h"
 #include "HY_MOD/adc/basic.h"
 #include "cordic.h"
 
@@ -192,7 +192,7 @@ typedef enum MotorCtrlMode
     // [ADC 忽略] [位置 感測]
     MOTOR_CTRL_120_DIREC_SW,
     // FOC輸出 霍爾邊界校正 ( 同 ROT_AUTO 以 Vd 開環拖動轉子, 並輪詢實際 Hall 記錄霍爾邊界 )
-    // [ADC 監測] [位置 感測] 須 SIM_AUTO (流程見 HY_MOD/motor/_data_set.md)
+    // [ADC 監測] [位置 感測] 須 SIM_AUTO (流程見 HY_MOD/bldc/_data_set.md)
     MOTOR_CTRL_FOC_HALL_TEST,
     // FOC 模擬測試 ( 不輸出: 照常計算 foc.final_duty 供觀察, 實際 PWM 固定 0.5 )
     // ( Vd = 0, Vq = ±MOTOR_FOC_VDQ_VOLTAGE, 不跑電流 / 速度環 )

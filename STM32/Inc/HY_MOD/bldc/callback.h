@@ -1,5 +1,5 @@
 #pragma once
-#include "HY_MOD/motor/basic.h"
+#include "HY_MOD/bldc/basic.h"
 #ifdef HY_MOD_STM32_MOTOR
 
 #define MOTOR_HAL_TIM_PeriodElapsedCB_CALL(motor, htim) \
