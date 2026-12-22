@@ -1,10 +1,10 @@
-#include "HY_MOD/bldc/callback.h"
+#include "HY_MOD/motor/callback.h"
 #ifdef HY_MOD_STM32_MOTOR
 
 #include "main/_main.h"
-#include "HY_MOD/bldc/rotor.h"
-#include "HY_MOD/bldc/ctrl.h"
-#include "HY_MOD/bldc/main.h"
+#include "HY_MOD/motor/rotor.h"
+#include "HY_MOD/motor/ctrl.h"
+#include "HY_MOD/motor/main.h"
 #include "HY_MOD/fdcan/pkt_write.h"
 
 __weak void motor_start_spin(MotorParam *motor)
@@ -14,7 +14,7 @@ __weak void motor_start_spin(MotorParam *motor)
     // motor_set_rotate_mode(motor, MOTOR_ROTATE_NORMAL);
     // motor_set_speed(motor, 1.0f);
     motor_set_ctrl_mode(motor, MOTOR_CTRL_FOC_NORMAL);
-    motor_set_rotor_mode(motor, MOTOR_SENSOR_HALL_EXTI);
+    motor_set_rotor_mode(motor, MOTOR_SENSOR_HALL_LESS_TEST);
     motor_set_rotate_mode(motor, MOTOR_ROTATE_NORMAL);
     motor_set_speed(motor, 100.0f);
 }

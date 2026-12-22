@@ -109,7 +109,7 @@ debugger 將 `motor_h.history.hall_bound` 與 `hall_bound_cnt` 全部寫 0。
 
 ## 4. 寫入與驗證
 
-1. 填入 `HY_MOD/bldc/basic.c` 該型號的 `.hall_angle_comp` (以 `PI_DIV(6) * x` 表示)。
+1. 填入 `HY_MOD/motor/basic.c` 該型號的 `.hall_angle_comp` (以 `PI_DIV(6) * x` 表示)。
 2. 改回 `HALL_EXTI` (或 `HALL_PWM_T`) + FOC 閉環運轉：
    - `iq_fbk` 不應有 6 倍電頻的週期跳動 (每次換相角度跳變)。
    - 同轉速同負載下，正轉與反轉的 |Iq| 應接近 (方向補償正確)。

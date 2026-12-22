@@ -5,7 +5,7 @@
  *
  * - 只依賴 CORDIC 暫存器 (CSR / WDATA / RDATA) 與 CSR 位元定義, 可在主機端以 mock 模擬
  *   (見 dbg/cordic_sim/)。定義 CORDIC_LL_HOST_TEST 時不 include 專案 / 裝置標頭。
- * - 實作於 Src/HY_MOD/bldc/math/cordic_ll.c
+ * - 實作於 Src/HY_MOD/motor/math/cordic_ll.c
  * - 讀 RDATA 時若結果尚未就緒, 匯流排會自動插入等待 (zero-overhead), 不需輪詢 RRDY。
  * - 每次切換函式只寫一次 CSR (以遮罩比對目前設定, 不需額外狀態變數)。
  * - 非可重入: 僅可在同一優先權 (目前為 ADC 注入中斷) 使用, 否則需自行保護。

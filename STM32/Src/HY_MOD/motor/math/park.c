@@ -1,4 +1,4 @@
-#include "HY_MOD/bldc/math/park.h"
+#include "HY_MOD/motor/math/park.h"
 #ifdef HY_MOD_STM32_MOTOR
 
 // D = Alpha * cos(theta) + Beta * sin(theta)

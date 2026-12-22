@@ -1,7 +1,7 @@
-#include "HY_MOD/bldc/rotor.h"
+#include "HY_MOD/motor/rotor.h"
 #ifdef HY_MOD_STM32_MOTOR
 
-#include "HY_MOD/bldc/ctrl.h"
+#include "HY_MOD/motor/ctrl.h"
 
 /* ---------- Tools ---------- */
 
@@ -79,6 +79,7 @@ void motor_set_rotor_mode(MotorParam *motor, MotorSensorMode mode)
         }
         case MOTOR_SENSOR_HALL_EXTI:
         case MOTOR_SENSOR_HALL_PWM_T:
+        case MOTOR_SENSOR_HALL_LESS_TEST:
         {
             motor_rotor_hall_enable(motor);
             break;
@@ -362,9 +363,10 @@ void motor_rotor_hall_test_cbi(MotorParam *motor)
 
 void motor_rotor_hall_capture_cbi(MotorParam *motor)
 {
-    // 只有 HALL_EXTI 於捕獲中斷處理霍爾事件
+    // 只有 HALL_EXTI / LESS_TEST (以霍爾運轉) 於捕獲中斷處理霍爾事件
     // HALL_PWM_T 於 PWM 週期處理 (同一執行情境內完成換相與轉速); SIM / LESS 已關閉捕獲中斷
-    if (motor->rotor.mode == MOTOR_SENSOR_HALL_EXTI)
+    const MotorSensorMode mode = motor->rotor.mode;
+    if ((mode == MOTOR_SENSOR_HALL_EXTI) || (mode == MOTOR_SENSOR_HALL_LESS_TEST))
         hardware_hall_event(motor);
 }
 
@@ -402,6 +404,11 @@ void motor_rotor_pwm_cbi(MotorParam *motor)
         case MOTOR_SENSOR_LESS_CURRENT:
         {
             // sensorless_I(motor);
+            break;
+        }
+        case MOTOR_SENSOR_HALL_LESS_TEST:
+        {
+            // 霍爾於捕獲中斷處理; 無感測角度於 FOC (vec_ctrl_bemf) 計算並與霍爾角度比較
             break;
         }
         default: return;

@@ -2,14 +2,14 @@
 #include "main/config.h"
 #ifdef HY_MOD_STM32_MOTOR
 
-#include "HY_MOD/bldc/default_config.h"
+#include "HY_MOD/motor/default_config.h"
 
 #include "HY_MOD/main/fn_state.h"
 #include "HY_MOD/main/variable_cal.h"
-#include "HY_MOD/bldc/math/pid.h"
-#include "HY_MOD/bldc/math/clarke.h"
-#include "HY_MOD/bldc/math/park.h"
-#include "HY_MOD/bldc/math/svgendq.h"
+#include "HY_MOD/motor/math/pid.h"
+#include "HY_MOD/motor/math/clarke.h"
+#include "HY_MOD/motor/math/park.h"
+#include "HY_MOD/motor/math/svgendq.h"
 #include "HY_MOD/adc/basic.h"
 #include "cordic.h"
 
@@ -192,7 +192,7 @@ typedef enum MotorCtrlMode
     // [ADC 忽略] [位置 感測]
     MOTOR_CTRL_120_DIREC_SW,
     // FOC輸出 霍爾邊界校正 ( 同 ROT_AUTO 以 Vd 開環拖動轉子, 並輪詢實際 Hall 記錄霍爾邊界 )
-    // [ADC 監測] [位置 感測] 須 SIM_AUTO (流程見 HY_MOD/bldc/_data_set.md)
+    // [ADC 監測] [位置 感測] 須 SIM_AUTO (流程見 HY_MOD/motor/_data_set.md)
     MOTOR_CTRL_FOC_HALL_TEST,
     // FOC 模擬測試 ( 不輸出: 照常計算 foc.final_duty 供觀察, 實際 PWM 固定 0.5 )
     // ( Vd = 0, Vq = ±MOTOR_FOC_VDQ_VOLTAGE, 不跑電流 / 速度環 )
@@ -283,6 +283,11 @@ typedef enum MotorSensorMode
     MOTOR_SENSOR_LESS_VOLTAGE,
     // 無感測: 電流 (未實作)
     MOTOR_SENSOR_LESS_CURRENT,
+    // 無感測測試: 以實際霍爾運轉 (同 HALL_EXTI: 捕獲中斷換相 + FOC 插值 + hall_angle_comp),
+    // 同時以 BEMF 估測器 (foc.bemf) 計算轉子角度, 與霍爾角度比較 (僅 FOC 路徑)
+    // 估測器的方向 / LPF 相位補償改用自身角度變化估測的 omega_est (不依賴霍爾轉速)
+    // 誤差見 foc.bemf.rad_err / rad_err_avg / rad_err_max
+    MOTOR_SENSOR_HALL_LESS_TEST,
 } MotorSensorMode;
 
 typedef struct MotorADCData
@@ -422,21 +427,43 @@ typedef struct MotorBemfParam
     // 低通濾波器截止角頻率 (rad/s), 例如 2*PI*150.0f, <= 0 不濾波
     float32_t   lpf_wc;
     /* ---- 運算狀態 ---- */
-    float32_t   alpha;          // 濾波後的 alpha 軸反電動勢 (pu)
-    float32_t   beta;           // 濾波後的 beta 軸反電動勢 (pu)
-    float32_t   i_alpha_prev;   // 上一週期 alpha 軸電流 (pu)
-    float32_t   i_beta_prev;    // 上一週期 beta 軸電流 (pu)
+    // 濾波後的 alpha 軸反電動勢 (pu)
+    float32_t   alpha;
+    // 濾波後的 beta 軸反電動勢 (pu)
+    float32_t   beta;
+    // 上一週期 alpha 軸電流 (pu)
+    float32_t   i_alpha_prev;
+    // 上一週期 beta 軸電流 (pu)
+    float32_t   i_beta_prev;
     /* ---- 監測 (debugger 觀察用) ---- */
-    float32_t   alpha_raw;      // 濾波前 alpha 軸反電動勢 (pu)
-    float32_t   beta_raw;       // 濾波前 beta 軸反電動勢 (pu)
-    float32_t   mag;            // 濾波後反電動勢幅值 |e| (pu), 約正比於電角速度
-    float32_t   omega_e;        // 使用的電角速度 (rad/s, 由霍爾轉速換算, 正負為方向)
-    float32_t   phase_comp;     // LPF 相位落後補償 (rad) = sign(ωe) * atan(|ωe| / lpf_wc)
-    float32_t   rad;            // 估算出的轉子電角度 [0, 2*PI)
-    float32_t   rad_err;        // 與霍爾角度差 rad - d_rad [-PI, PI)
+    // 濾波前 alpha 軸反電動勢 (pu)
+    float32_t   alpha_raw;
+    // 濾波前 beta 軸反電動勢 (pu)
+    float32_t   beta_raw;
+    // 濾波後反電動勢幅值 |e| (pu), 約正比於電角速度
+    float32_t   mag;
+    // 使用的電角速度 (rad/s, 正負為方向): LESS_TEST 為 omega_est, 其餘由霍爾轉速換算
+    float32_t   omega_e;
+    // 由 BEMF 向量角度變化估測的電角速度 (rad/s, 經 bemf_lpf_k 濾波, 不依賴霍爾)
+    float32_t   omega_est;
+    // 上一週期 BEMF 向量角度 atan2(Eβ, Eα) (rad), 估測 omega_est 用
+    float32_t   raw_prev;
+    // LPF 相位落後補償 (rad) = sign(ωe) * atan(|ωe| / lpf_wc)
+    float32_t   phase_comp;
+    // 估算出的轉子電角度 [0, 2*PI)
+    float32_t   rad;
+    // 與霍爾角度差 rad - d_rad [-PI, PI)
+    float32_t   rad_err;
+    // [LESS_TEST] rad_err 平均 (一階 IIR, 係數 MOTOR_BEMF_ERR_AVG_K)
+    float32_t   rad_err_avg;
+    // [LESS_TEST] |rad_err| 峰值 (debugger 寫 0 重新統計)
+    float32_t   rad_err_max;
     // 0: 下次執行只記錄電流不做微分 (重置後避免 di/dt 突波)
+    // 1: 已記錄電流, 尚未有 BEMF 角度 (下次只記錄 raw_prev) / 2: 正常運算
     uint8_t     inited;
 } MotorBemfParam;
+// LESS_TEST: rad_err 平均的一階 IIR 係數 (每 PWM tick)
+#define MOTOR_BEMF_ERR_AVG_K    0.001f
 
 // FOC Parameter
 typedef struct MotorFOCParam

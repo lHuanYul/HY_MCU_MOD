@@ -1,10 +1,10 @@
-#include "HY_MOD/bldc/ctrl.h"
+#include "HY_MOD/motor/ctrl.h"
 #ifdef HY_MOD_STM32_MOTOR
 
 #include "HY_MOD/main/variable_cal.h"
-#include "HY_MOD/bldc/main.h"
-#include "HY_MOD/bldc/rotor.h"
-#include "HY_MOD/bldc/math/trigonometric.h"
+#include "HY_MOD/motor/main.h"
+#include "HY_MOD/motor/rotor.h"
+#include "HY_MOD/motor/math/trigonometric.h"
 #include "main/_main.h"
 
 /**
@@ -24,9 +24,10 @@ void motor_foc_reset(MotorParam *motor)
     PID_reset(&foc->pi_Iq_h);
 
     MotorBemfParam *bemf = &foc->bemf;
-    bemf->alpha  = 0.0f;
-    bemf->beta   = 0.0f;
-    bemf->inited = 0;
+    bemf->alpha     = 0.0f;
+    bemf->beta      = 0.0f;
+    bemf->omega_est = 0.0f;
+    bemf->inited    = 0;
 }
 
 /**
@@ -128,7 +129,7 @@ static inline void vec_ctrl_clarke(MotorParam *motor)
 }
 
 /**
- * @brief 補霍爾解析度: 扇區角度 + 角度內插 (僅 HALL_EXTI / HALL_PWM_T / SIM_AUTO_HALL)
+ * @brief 補霍爾解析度: 扇區角度 + 角度內插 (僅 HALL_EXTI / HALL_PWM_T / SIM_AUTO_HALL / LESS_TEST)
  *        rad_itpl = 每 PWM tick 電角度增量 = fbk_omega * 極對數 * 齒輪比 * pwm_it_t
  *        rad_acc  += rad_itpl, 限制 ±60 度, 霍爾事件 (motor_foc_hall_event_cbi) 歸零
  *        正轉進入點為磁區下邊界; 反轉進入點為磁區上邊界, 需再 +60°
@@ -180,8 +181,9 @@ static inline void vec_ctrl_park(MotorParam *motor)
             case MOTOR_SENSOR_HALL_EXTI:
             case MOTOR_SENSOR_HALL_PWM_T:
             case MOTOR_SENSOR_SIM_AUTO_HALL:
+            case MOTOR_SENSOR_HALL_LESS_TEST:
             {
-                // 霍爾扇區 + 插值補解析度
+                // 霍爾扇區 + 插值補解析度 (LESS_TEST 以霍爾運轉, 無感測角度僅計算比較)
                 exp_rad = vec_ctrl_hall_itpl(motor);
                 break;
             }
@@ -259,8 +261,25 @@ static inline void vec_ctrl_bemf(MotorParam *motor)
         return;
     }
 
-    // 5. 電角速度 (由霍爾轉速換算) 決定方向與 LPF 相位落後補償
-    bemf->omega_e = motor->speed.fbk_omega * sys->omega_to_elec;
+    // 5. 由 BEMF 向量角度變化估測電角速度 (不依賴霍爾): ωe = Δθ / pwm_it_t, 與 BEMF 同 LPF 濾波
+    //    幾何相位差 (±PI/2) 為常數, 不影響 Δθ; 第一次只記錄角度
+    if (bemf->inited < 2)
+    {
+        bemf->inited = 2;
+    }
+    else
+    {
+        const float32_t omega_raw =
+            var_wrap_PN(raw_angle - bemf->raw_prev, PI_MUL(2)) / sys->pwm_it_t;
+        bemf->omega_est += sys->bemf_lpf_k * (omega_raw - bemf->omega_est);
+    }
+    bemf->raw_prev = raw_angle;
+
+    // 6. 電角速度決定方向與 LPF 相位落後補償
+    //    LESS_TEST: 用估測的 omega_est (驗證無感測角度); 其餘: 由霍爾轉速換算
+    const bool less_test = (motor->rotor.mode == MOTOR_SENSOR_HALL_LESS_TEST);
+    bemf->omega_e = less_test ? bemf->omega_est
+                              : motor->speed.fbk_omega * sys->omega_to_elec;
     const float32_t dir = (bemf->omega_e >= 0.0f) ? 1.0f : -1.0f;
     float32_t lag = 0.0f;
     if ((bemf->lpf_wc > 0.0f) && (bemf->omega_e != 0.0f))
@@ -271,11 +290,19 @@ static inline void vec_ctrl_bemf(MotorParam *motor)
     }
     bemf->phase_comp = dir * lag;
 
-    // 6. 依據 park.c：Id = Ia*cos + Ib*sin, Iq = Ib*cos - Ia*sin
+    // 7. 依據 park.c：Id = Ia*cos + Ib*sin, Iq = Ib*cos - Ia*sin
     // e = ωe * ψ * (-sinθ, cosθ): 正轉時 atan2(Eβ, Eα) = θ + PI/2, 反轉時 = θ - PI/2
     // 扣除 ±PI/2 幾何相位差，並加上濾波器延遲補償
     bemf->rad = var_wrap_P(raw_angle - dir * PI_DIV(2) + bemf->phase_comp, PI_MUL(2));
     bemf->rad_err = var_wrap_PN(bemf->rad - foc->d_rad, PI_MUL(2));
+
+    // 8. LESS_TEST: 統計估測角度與霍爾角度的誤差 (平均 / 峰值)
+    if (less_test)
+    {
+        bemf->rad_err_avg += MOTOR_BEMF_ERR_AVG_K * (bemf->rad_err - bemf->rad_err_avg);
+        const float32_t abs_err = var_fabsf(bemf->rad_err);
+        if (abs_err > bemf->rad_err_max) bemf->rad_err_max = abs_err;
+    }
 }
 
 /**

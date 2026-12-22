@@ -1,4 +1,4 @@
-#include "HY_MOD/bldc/math/cordic_ll.h"
+#include "HY_MOD/motor/math/cordic_ll.h"
 #if defined(HY_MOD_STM32_MOTOR) || defined(CORDIC_LL_HOST_TEST)
 
 /**

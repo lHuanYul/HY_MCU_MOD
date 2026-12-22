@@ -99,11 +99,15 @@ MotorParameter
 │       ├── i_alpha_prev / i_beta_prev (float32_t) // 上一週期 αβ 電流 (pu, 差分用)
 │       ├── alpha_raw / beta_raw (float32_t) // [監測] 濾波前 αβ 反電動勢 (pu)
 │       ├── mag (float32_t) // [監測] |e| (pu)
-│       ├── omega_e (float32_t) // [監測] 電角速度 (rad/s, 霍爾換算)
+│       ├── omega_e (float32_t) // [監測] 使用的電角速度 (rad/s): LESS_TEST 為 omega_est, 其餘霍爾換算
+│       ├── omega_est (float32_t) // [監測] BEMF 角度變化估測的電角速度 (rad/s, 不依賴霍爾)
+│       ├── raw_prev (float32_t) // 上一週期 BEMF 向量角度 (估測 omega_est 用)
 │       ├── phase_comp (float32_t) // [監測] LPF 相位補償 (rad)
 │       ├── rad (float32_t) // [監測] 估算轉子電角度 [0, 2π)
 │       ├── rad_err (float32_t) // [監測] rad - d_rad [-π, π)
-│       └── inited (uint8_t) // 0: 下次只記錄電流 (避免 di/dt 突波)
+│       ├── rad_err_avg (float32_t) // [監測] LESS_TEST: rad_err 一階 IIR 平均
+│       ├── rad_err_max (float32_t) // [監測] LESS_TEST: |rad_err| 峰值 (寫 0 重新統計)
+│       └── inited (uint8_t) // 0: 下次只記錄電流 (避免 di/dt 突波) / 1: 只記錄角度 / 2: 正常
 ├── duty_load (MotorPhaseDuty) // 最終載入定時器暫存器的 PWM 占空比數據
 │   └── u / v / w / uvw[3] (float32_t)
 └── history (MotorHistoryArray) // 歷史數據記錄 (debugger 觀察用)
